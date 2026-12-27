@@ -274,7 +274,7 @@ export default function Page() {
                 <p className="mt-2 text-[13px] font-medium">Покупай с комфортом</p>
                 <button onClick={() => cat()} aria-label="Перейти в каталог" className="mt-3 grid size-9 cursor-pointer place-items-center rounded-full bg-[#fbeedc] text-accent"><Icon name="arrow" size={18} /></button>
               </div>
-              <img src="https://images.unsplash.com/photo-1584622181563-430f63602d4b?w=200&h=240&fit=crop" alt="shopping bag" className="pointer-events-none absolute right-4 bottom-4 h-[140px] w-auto drop-shadow-[0_10px_10px_rgba(59,36,21,.35)] rounded-2xl" />
+              <svg className="pointer-events-none absolute right-4 bottom-4 h-[140px] w-auto drop-shadow-[0_10px_10px_rgba(59,36,21,.35)]" viewBox="0 0 120 140" xmlns="http://www.w3.org/2000/svg"><defs><linearGradient id="b1" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stopColor="#f5e6d3"/><stop offset="100%" stopColor="#e8d4b8"/></linearGradient><linearGradient id="h1" x1="0%" y1="0%" x2="100%" y2="0%"><stop offset="0%" stopColor="#d4a76a"/><stop offset="50%" stopColor="#e8c084"/><stop offset="100%" stopColor="#d4a76a"/></linearGradient></defs><path fill="url(#b1)" d="M20,50 L25,20 Q60,10 95,20 L100,50 L100,120 Q100,130 90,130 L30,130 Q20,130 20,120 Z" stroke="#e8d4b8" strokeWidth="1"/><circle fill="#d4a76a" cx="35" cy="140" r="8"/><circle fill="#d4a76a" cx="85" cy="140" r="8"/><path fill="none" stroke="#c48b58" strokeWidth="8" d="M35,25 Q35,5 55,5 Q60,5 60,15" strokeLinecap="round"/><path fill="none" stroke="#c48b58" strokeWidth="8" d="M85,25 Q85,5 65,5 Q60,5 60,15" strokeLinecap="round"/><path fill="#c48b58" d="M50,70 Q60,60 70,70 L65,90 Q60,95 55,90 Z"/></svg>
             </>
           )}
         </div>

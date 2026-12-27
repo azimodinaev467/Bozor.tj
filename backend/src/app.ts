@@ -21,9 +21,12 @@ import { categoryRoutes } from './modules/catalog/categories.routes'
 import { createNotificationsRepository } from './modules/notifications/notifications.repository'
 import { notificationRoutes } from './modules/notifications/notifications.routes'
 import { createSellersRepository } from './modules/sellers/sellers.repository'
-import { adminApplicationRoutes, applicationRoutes, sellerRoutes } from './modules/sellers/sellers.routes'
+import { adminApplicationRoutes, adminShopRoutes, applicationRoutes, sellerRoutes } from './modules/sellers/sellers.routes'
 import { createSellersService } from './modules/sellers/sellers.service'
-import { createLogoStorage, uploadRoutes } from './modules/uploads/logo'
+import { createProductsRepository } from './modules/products/products.repository'
+import { catalogRoutes, sellerProductRoutes } from './modules/products/products.routes'
+import { createProductsService } from './modules/products/products.service'
+import { createImageStorage, uploadRoutes } from './modules/uploads/images'
 
 export interface AppDeps {
   pool: pg.Pool
@@ -44,7 +47,10 @@ export function createApp(deps: AppDeps) {
   const sessions = createSessions(redis)
   const limiter = createRateLimiter(redis)
   const sellers = createSellersRepository(pool)
-  const sellersService = createSellersService({ repository: sellers, logos: createLogoStorage(deps.uploadDir), limiter })
+  const images = createImageStorage(deps.uploadDir)
+  const sellersService = createSellersService({ repository: sellers, logos: images, limiter })
+  const products = createProductsRepository(pool)
+  const productsService = createProductsService({ repository: products, images, limiter, categoryExists: sellers.categoryExists })
   const service = createAuthService({
     repository,
     sessions,
@@ -81,15 +87,20 @@ export function createApp(deps: AppDeps) {
   app.use('/api/v1/auth', authRoutes({ service, sessions, auth, cookieName, secureCookie: deps.production }))
 
   // Всё под этими путями закрыто по роли, в том числе маршруты будущих этапов.
-  app.use('/api/v1/seller', auth, requireRole('seller'), sellerRoutes(sellers))
+  const seller = Router()
+  seller.use('/products', sellerProductRoutes(productsService, products))
+  seller.use(sellerRoutes(sellers))
+  app.use('/api/v1/seller', auth, requireRole('seller'), seller)
   const admin = Router()
   admin.use('/applications', adminApplicationRoutes(sellersService, sellers))
+  admin.use('/shops', adminShopRoutes(sellers))
   app.use('/api/v1/admin', auth, requireRole('admin'), admin)
 
   // Только для вошедших. Сами маршруты появятся на этапах 6 и 8, защита стоит уже сейчас.
   app.use(['/api/v1/cart', '/api/v1/me/favorites', '/api/v1/checkout', '/api/v1/orders', '/api/v1/conversations'], auth)
 
   app.use('/api/v1/categories', categoryRoutes(pool))
+  app.use('/api/v1', catalogRoutes(products))
   app.use('/api/v1/uploads', uploadRoutes(deps.uploadDir))
   app.use('/api/v1/seller-applications', auth, applicationRoutes(sellersService, sellers))
   app.use('/api/v1/me/notifications', auth, notificationRoutes(createNotificationsRepository(pool)))

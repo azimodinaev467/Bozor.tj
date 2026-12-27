@@ -1,8 +1,8 @@
+import type { ProductCard as Card } from '@bozor/shared'
 import { surface } from '@/lib/styles'
-import type { Product } from '@/features/catalog/data'
-import { ProductCard } from '@/features/catalog/product-card'
+import { ProductCard } from './product-card'
 
-export function ProductGrid({ list }: { list: Product[] }) {
+export function ProductGrid({ list }: { list: Card[] }) {
   return list.length ? (
     <div className="grid grid-cols-2 gap-3 sm:gap-5 md:grid-cols-3 lg:grid-cols-4">
       {list.map((p) => (
@@ -10,6 +10,6 @@ export function ProductGrid({ list }: { list: Product[] }) {
       ))}
     </div>
   ) : (
-    <div className={`${surface} p-6 text-muted`}>Товаров пока нет.</div>
+    <div className={`${surface} p-6 text-muted`}>Пока нет товаров</div>
   )
 }

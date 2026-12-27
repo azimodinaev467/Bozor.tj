@@ -209,6 +209,73 @@ paths:
       security: [{ session: [] }]
       responses:
         '204': { description: Готово }
+  /api/v1/products:
+    get:
+      summary: Видимые товары (category, shop, q, tab, min, max, sort, page)
+      responses:
+        '200': { description: items, total, page, pages }
+  /api/v1/products/{id}:
+    get:
+      summary: Страница товара
+      responses:
+        '200': { description: Товар }
+        '404': { description: Нет или скрыт }
+  /api/v1/shops/{slug}:
+    get:
+      summary: Страница магазина
+      responses:
+        '200': { description: Магазин }
+        '404': { description: Нет }
+  /api/v1/seller/products:
+    get:
+      summary: Свои товары (cursor)
+      security: [{ session: [] }]
+      responses:
+        '200': { description: items, nextCursor }
+    post:
+      summary: Новое объявление, multipart data и photos (1-5)
+      security: [{ session: [] }]
+      responses:
+        '201': { description: id }
+        '403': { description: Не продавец или нет подписки }
+        '422': { description: Неверные поля или файл }
+  /api/v1/seller/products/{id}:
+    get:
+      summary: Свой товар
+      security: [{ session: [] }]
+      responses:
+        '200': { description: Товар }
+        '404': { description: Нет или чужой }
+    patch:
+      summary: Изменить свой товар, новые фото заменяют прежние
+      security: [{ session: [] }]
+      responses:
+        '204': { description: Готово }
+        '404': { description: Нет или чужой }
+    delete:
+      summary: Удалить свой товар
+      security: [{ session: [] }]
+      responses:
+        '204': { description: Готово }
+        '404': { description: Нет или чужой }
+  /api/v1/admin/shops:
+    get:
+      summary: Магазины и сроки подписки (cursor)
+      security: [{ session: [] }]
+      responses:
+        '200': { description: items, nextCursor }
+  /api/v1/admin/shops/{id}/subscription:
+    post:
+      summary: Включить или продлить на 30 дней вручную
+      security: [{ session: [] }]
+      responses:
+        '204': { description: Готово }
+        '404': { description: Нет магазина }
+    delete:
+      summary: Отключить
+      security: [{ session: [] }]
+      responses:
+        '204': { description: Готово }
 components:
   securitySchemes:
     session: { type: apiKey, in: cookie, name: sid, description: 'В production имя __Host-sid' }

@@ -1,27 +1,13 @@
 'use client'
 
-import { StoreProvider, useStore } from '@/features/demo/store'
+import { StoreProvider } from '@/features/demo/store'
 import { Panel } from '@/features/panel/panel'
-import { Shop } from '@/features/shop/shop'
 
-function Screen() {
-  const { panel } = useStore()
-  return panel ? <Panel /> : <Shop />
-}
-
-interface AppProps {
-  initialPath?: string
-  initialPage?: string
-  initialSection?: string
-  initialProduct?: number
-  initialCategory?: string
-  initialSearch?: string
-}
-
-export function App({ initialPath = '/', initialPage = 'Главная', initialSection = 'Обзор', ...restore }: AppProps) {
+// Кабинеты продавца и админа.
+export function App({ panel, initialSection = 'Обзор' }: { panel: 'seller' | 'admin'; initialSection?: string }) {
   return (
-    <StoreProvider path={initialPath} initialPage={initialPage} initialSection={initialSection} {...restore}>
-      <Screen />
+    <StoreProvider initialSection={initialSection}>
+      <Panel admin={panel === 'admin'} />
     </StoreProvider>
   )
 }

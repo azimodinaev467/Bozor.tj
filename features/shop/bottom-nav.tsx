@@ -1,30 +1,29 @@
 'use client'
 
+import Link from 'next/link'
+import { usePathname } from 'next/navigation'
 import { Icon } from '@/components/icon'
-import { buyerNav } from '@/features/demo/seed'
-import { useStore } from '@/features/demo/store'
+import { buyerNav, isCurrent } from './nav'
 
 export function BottomNav() {
-  const { page, count, go, cat } = useStore()
+  const pathname = usePathname()
   return (
-    <nav
-      aria-label="Нижнее меню"
-      className="fixed inset-x-0 bottom-0 z-10 grid h-16 grid-cols-5 border-t border-[#EADBC9] bg-white lg:hidden"
-    >
-      {buyerNav.map(([label, icon]) => (
-        <button
-          key={label}
-          aria-current={page === label ? 'page' : undefined}
-          onClick={() => (label === 'Каталог' ? cat() : go(label))}
-          className={`relative flex h-16 cursor-pointer flex-col items-center justify-center gap-1 text-xs ${page === label ? 'font-bold text-[#9E7B4F]' : 'text-muted'}`}
-        >
-          <Icon name={icon} size={22} />
-          {label}
-          {label === 'Корзина' && count > 0 && (
-            <span className="absolute top-1.5 left-[55%] rounded-full bg-brand px-1.5 text-xs text-white">{count}</span>
-          )}
-        </button>
-      ))}
+    <nav aria-label="Нижнее меню" className="fixed inset-x-0 bottom-0 z-10 grid h-16 grid-cols-5 border-t border-line bg-canvas lg:hidden">
+      {buyerNav.map(([label, icon, href]) => {
+        const active = isCurrent(pathname, href)
+        return (
+          <Link
+            key={href}
+            href={href}
+            prefetch={false}
+            aria-current={active ? 'page' : undefined}
+            className={`flex h-16 flex-col items-center justify-center gap-1 text-xs ${active ? 'font-bold text-[#9E7B4F]' : 'text-muted'}`}
+          >
+            <Icon name={icon} size={22} />
+            {label}
+          </Link>
+        )
+      })}
     </nav>
   )
 }

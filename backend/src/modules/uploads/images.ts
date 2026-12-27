@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { mkdir, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { LOGO_MAX_BYTES } from '@bozor/shared'
+import { LOGO_MAX_BYTES, PHOTOS_MAX } from '@bozor/shared'
 import { Router } from 'express'
 import multer from 'multer'
 import sharp from 'sharp'
@@ -9,26 +9,30 @@ import { AppError, NotFoundError } from '../../errors/app-error'
 
 const FILE_NAME = /^[0-9a-f-]{36}\.webp$/
 
-export const logoUpload = multer({
+const upload = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: LOGO_MAX_BYTES, files: 1, fields: 1, fieldSize: 20_000 },
-}).single('logo')
+  limits: { fileSize: LOGO_MAX_BYTES, files: PHOTOS_MAX, fields: 1, fieldSize: 20_000 },
+})
+export const logoUpload = upload.single('logo')
+export const photosUpload = upload.array('photos', PHOTOS_MAX)
 
-export const logoUrl = (file: string | null) => (file ? `/api/v1/uploads/${file}` : null)
+export const imageUrl = (file: string) => `/api/v1/uploads/${file}`
+
+export const logoUrl = (file: string | null) => (file ? imageUrl(file) : null)
 
 // Диск сервера. Для нескольких копий API нужен S3 — подключается на этапе развёртывания.
-export function createLogoStorage(directory: string) {
+export function createImageStorage(directory: string) {
   return {
     // Тип проверяется по содержимому файла. Перекодирование убирает EXIF и всё постороннее.
-    async save(input: Buffer): Promise<string> {
+    async save(input: Buffer, size = 512): Promise<string> {
       let output: Buffer
       try {
         const image = sharp(input, { limitInputPixels: 40_000_000 })
         const { format } = await image.metadata()
         if (format !== 'jpeg' && format !== 'png' && format !== 'webp') throw new Error('format')
-        output = await image.rotate().resize(512, 512, { fit: 'inside', withoutEnlargement: true }).webp().toBuffer()
+        output = await image.rotate().resize(size, size, { fit: 'inside', withoutEnlargement: true }).webp().toBuffer()
       } catch {
-        throw new AppError(422, 'BAD_IMAGE', 'Логотип должен быть картинкой JPG, PNG или WebP')
+        throw new AppError(422, 'BAD_IMAGE', 'Нужна картинка JPG, PNG или WebP')
       }
       const file = `${randomUUID()}.webp`
       await mkdir(directory, { recursive: true })
@@ -40,7 +44,7 @@ export function createLogoStorage(directory: string) {
     },
   }
 }
-export type LogoStorage = ReturnType<typeof createLogoStorage>
+export type ImageStorage = ReturnType<typeof createImageStorage>
 
 export function uploadRoutes(directory: string): Router {
   const router = Router()

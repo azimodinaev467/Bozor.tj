@@ -1,8 +1,8 @@
 import { applicationInputSchema, applicationStatusSchema, idSchema, rejectSchema } from '@bozor/shared'
-import { Router } from 'express'
+import { Router, type RequestHandler } from 'express'
 import { z } from 'zod'
 import { AppError, NotFoundError, UnauthorizedError } from '../../errors/app-error'
-import { logoUpload } from '../uploads/logo'
+import { logoUpload } from '../uploads/images'
 import type { SellersRepository } from './sellers.repository'
 import type { SellersService } from './sellers.service'
 
@@ -38,6 +38,25 @@ export function sellerRoutes(repository: SellersRepository): Router {
     if (!shop) throw new NotFoundError()
     res.json({ data: shop })
   })
+  return router
+}
+
+export function adminShopRoutes(repository: SellersRepository): Router {
+  const router = Router()
+  const query = z.object({ cursor: idSchema.optional() })
+  const params = z.object({ id: idSchema })
+  const set =
+    (days: number): RequestHandler =>
+    async (req, res) => {
+      if (!req.user) throw new UnauthorizedError()
+      if (!(await repository.setSubscription(params.parse(req.params).id, req.user.id, days))) throw new NotFoundError()
+      res.status(204).end()
+    }
+  router.get('/', async (req, res) => {
+    res.json({ data: await repository.listShops(query.parse(req.query).cursor) })
+  })
+  router.post('/:id/subscription', set(30))
+  router.delete('/:id/subscription', set(0))
   return router
 }
 

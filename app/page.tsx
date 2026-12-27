@@ -1,19 +1,16 @@
-import { App } from '@/features/app'
+import { productQuerySchema } from '@bozor/shared'
+import { HomePage } from '@/features/shop/home-page'
+import { ShopFrame } from '@/features/shop/shop-frame'
+import { getCategories, getProducts } from '@/lib/server/catalog'
 
 type Params = Promise<Record<string, string | string[] | undefined>>
 
-// Адрес «/?product=3» или «/?view=catalog» возвращает человека туда, где он был до входа.
 export default async function Page({ searchParams }: { searchParams: Params }) {
-  const params = await searchParams
-  const one = (key: string) => (typeof params[key] === 'string' ? params[key] : undefined)
-  const product = Number(one('product')) || undefined
-  const catalog = one('view') === 'catalog'
+  const tab = productQuerySchema.parse(await searchParams).tab ?? 'new'
+  const [categories, products] = await Promise.all([getCategories(), getProducts({ tab })])
   return (
-    <App
-      initialPage={product ? 'Товар' : catalog ? 'Каталог' : 'Главная'}
-      initialProduct={product}
-      initialCategory={catalog ? one('category') : undefined}
-      initialSearch={catalog ? one('q') : undefined}
-    />
+    <ShopFrame home>
+      <HomePage categories={categories} products={products.items.slice(0, 8)} tab={tab} />
+    </ShopFrame>
   )
 }

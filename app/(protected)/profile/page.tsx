@@ -1,11 +1,13 @@
-import { App } from '@/features/app'
+import { ProfilePage } from '@/features/shop/profile-page'
+import { ShopFrame } from '@/features/shop/shop-frame'
 import { Guard } from '@/lib/server/guard'
 
-// Проверка стоит в самой странице: Next может отдать страницу, не выполняя layout.
 export default function Page() {
   return (
     <Guard>
-      <App initialPage="Профиль" />
+      <ShopFrame>
+        <ProfilePage />
+      </ShopFrame>
     </Guard>
   )
 }

@@ -1,7 +1,7 @@
-import type { AdminApplication, ApplicationStatus, Delivery, Shop } from '@bozor/shared'
+import type { AdminApplication, AdminShop, ApplicationStatus, Delivery, SellerShop } from '@bozor/shared'
 import type pg from 'pg'
 import { withTransaction } from '../../db/pool'
-import { logoUrl } from '../uploads/logo'
+import { logoUrl } from '../uploads/images'
 import { addNotification } from '../notifications/notifications.repository'
 
 const PAGE = 20
@@ -56,6 +56,12 @@ export const shopSlug = (name: string, id: string) => {
     .replace(/^-+|-+$/g, '')
   return `${base || 'shop'}-${id}`
 }
+
+const MANUAL_PLAN = 'Вручную (проверка)'
+
+// Действующая подписка магазина: конец срока или NULL.
+export const subscriptionUntil = (shopId: string) =>
+  `(SELECT max(ends_at) FROM subscriptions WHERE shop_id = ${shopId} AND status = 'active' AND starts_at <= now() AND ends_at > now())`
 
 export function createSellersRepository(pool: pg.Pool) {
   return {
@@ -136,20 +142,65 @@ export function createSellersRepository(pool: pg.Pool) {
     },
 
     // Только свой магазин: поиск по владельцу из сессии.
-    async shopOf(userId: string): Promise<Shop | null> {
-      const { rows } = await pool.query<Omit<Shop, 'logoUrl' | 'delivery'> & { logo: string | null; delivery: Delivery }>(
+    async shopOf(userId: string): Promise<SellerShop | null> {
+      const { rows } = await pool.query<
+        Omit<SellerShop, 'logoUrl' | 'delivery' | 'subscriptionUntil'> & { logo: string | null; delivery: Delivery; until: Date | null }
+      >(
         `SELECT s.name, s.slug, c.name AS category, s.city, s.address, s.phone, s.description, s.logo,
                 json_build_object(
                   'self', (SELECT json_build_object('price', price, 'areas', areas) FROM delivery_options
                            WHERE shop_id = s.id AND type = 'delivery'),
                   'pickup', EXISTS (SELECT 1 FROM delivery_options WHERE shop_id = s.id AND type = 'pickup')
-                ) AS delivery
+                ) AS delivery,
+                ${subscriptionUntil('s.id')} AS until
          FROM shops s JOIN categories c ON c.id = s.category_id WHERE s.owner_id = $1`,
         [userId],
       )
       if (!rows[0]) return null
-      const { logo, ...shop } = rows[0]
-      return { ...shop, logoUrl: logoUrl(logo) }
+      const { logo, until, ...shop } = rows[0]
+      return { ...shop, logoUrl: logoUrl(logo), subscriptionUntil: until?.toISOString() ?? null }
+    },
+
+    async listShops(cursor?: string) {
+      const { rows } = await pool.query<Omit<AdminShop, 'subscriptionUntil'> & { until: Date | null }>(
+        `SELECT s.id, s.name, s.slug, u.name AS "ownerName", u.phone AS "ownerPhone",
+                (SELECT count(*)::int FROM products WHERE shop_id = s.id AND status <> 'deleted') AS products,
+                ${subscriptionUntil('s.id')} AS until
+         FROM shops s JOIN users u ON u.id = s.owner_id
+         WHERE $1::bigint IS NULL OR s.id < $1 ORDER BY s.id DESC LIMIT $2`,
+        [cursor ?? null, PAGE + 1],
+      )
+      const items = rows.slice(0, PAGE).map(({ until, ...shop }) => ({ ...shop, subscriptionUntil: until?.toISOString() ?? null }))
+      return { items, nextCursor: rows.length > PAGE ? (items.at(-1)?.id ?? null) : null }
+    },
+
+    // days = 0 выключает подписку. Строка магазина блокируется, чтобы два нажатия не пересеклись.
+    setSubscription(shopId: string, adminId: string, days: number): Promise<boolean> {
+      return withTransaction(pool, async (client) => {
+        if ((await client.query('SELECT 1 FROM shops WHERE id = $1 FOR UPDATE', [shopId])).rowCount !== 1) return false
+        if (days === 0) {
+          await client.query("UPDATE subscriptions SET status = 'cancelled' WHERE shop_id = $1 AND status = 'active'", [shopId])
+        } else {
+          await client.query(
+            `INSERT INTO subscription_plans (name, price, period_days, active)
+             SELECT $1, 0, 30, false WHERE NOT EXISTS (SELECT 1 FROM subscription_plans WHERE name = $1)`,
+            [MANUAL_PLAN],
+          )
+          await client.query(
+            `INSERT INTO subscriptions (shop_id, plan_id, status, starts_at, ends_at)
+             SELECT $1, (SELECT min(id) FROM subscription_plans WHERE name = $2), 'active', now(),
+                    COALESCE(${subscriptionUntil('$1')}, now()) + make_interval(days => $3)`,
+            [shopId, MANUAL_PLAN, days],
+          )
+        }
+        await client.query("INSERT INTO audit_log (actor_id, action, entity, entity_id, details) VALUES ($1, $2, 'shop', $3, $4)", [
+          adminId,
+          days === 0 ? 'subscription.cancelled' : 'subscription.granted',
+          shopId,
+          { days },
+        ])
+        return true
+      })
     },
   }
 }

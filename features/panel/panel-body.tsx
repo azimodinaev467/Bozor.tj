@@ -10,8 +10,7 @@ import { SUB_PRICE } from '@/features/demo/seed'
 import { useStore } from '@/features/demo/store'
 
 export function PanelBody() {
-  const { section, products, setProducts, orders, stores, setStores, reports, setReports, setNotice, payments, reminders, setReminders } =
-    useStore()
+  const { section, orders, stores, setStores, reports, setReports, payments } = useStore()
   const sales = orders.filter((o) => o.status !== 'Отменён')
   const subIncome = stores.filter((s) => !s.late && !s.blocked).length * SUB_PRICE + payments.reduce((n, p) => n + p.sum, 0)
   const metrics: [string, string | number, string][] = [
@@ -39,78 +38,26 @@ export function PanelBody() {
         <Chart values={adminChart} />
       </div>
     )
-  if (section === 'Модерация')
-    return (
-      <div className="space-y-4">
-        <DataList
-          headers={['Товар', 'Магазин', 'Цена', 'Статус', 'Действия']}
-          rows={products.map((p) => [
-            p.name,
-            p.shop,
-            money(p.price),
-            p.status || 'Опубликован',
-            <div className="flex flex-col gap-1">
-              <button
-                className={secondary}
-                disabled={(p.status || 'Опубликован') === 'Опубликован'}
-                onClick={() => setProducts((prev) => prev.map((x) => (x.id === p.id ? { ...x, status: 'Опубликован' } : x)))}
-              >
-                Одобрить
-              </button>
-              <button
-                className={secondary}
-                disabled={p.status === 'Отклонён'}
-                onClick={() => setProducts((prev) => prev.map((x) => (x.id === p.id ? { ...x, status: 'Отклонён' } : x)))}
-              >
-                Отклонить
-              </button>
-            </div>,
-          ])}
-        />
-      </div>
-    )
   if (section === 'Заказы') return <OrderTable list={orders} />
-  if (section === 'Продавцы' || section === 'Подписки') {
-    const subs = section === 'Подписки'
+  if (section === 'Продавцы')
     return (
       <DataList
-        headers={
-          subs
-            ? ['Магазин', 'Подписка', 'Оплачена до', 'Действие']
-            : ['Магазин', 'Продано', 'Выручка', 'Подписка', 'Оплачена до', 'Действие']
-        }
+        headers={['Магазин', 'Продано', 'Выручка', 'Подписка', 'Оплачена до', 'Действие']}
         rows={stores.map((s) => [
           s.name,
-          ...(subs ? [] : [s.sold, money(s.sum)]),
+          s.sold,
+          money(s.sum),
           <b className={s.late ? 'text-danger' : 'text-accent'}>{s.late ? 'Просрочена' : 'Активна'}</b>,
           <span className={s.late ? 'font-semibold text-danger' : ''}>{s.due}</span>,
-          subs ? (
-            s.late ? (
-              <button
-                className={secondary}
-                disabled={reminders.includes(s.name)}
-                onClick={() => {
-                  setReminders((prev) => [...prev, s.name])
-                  setNotice('Напоминание отмечено в демо')
-                }}
-              >
-                {reminders.includes(s.name) ? 'Отмечено' : 'Напомнить'}
-              </button>
-            ) : (
-              '—'
-            )
-          ) : (
-            <button
-              className={secondary}
-              onClick={() => setStores((prev) => prev.map((x) => (x.name === s.name ? { ...x, blocked: !x.blocked } : x)))}
-            >
-              {s.blocked ? 'Разблокировать' : 'Заблокировать'}
-            </button>
-          ),
+          <button
+            className={secondary}
+            onClick={() => setStores((prev) => prev.map((x) => (x.name === s.name ? { ...x, blocked: !x.blocked } : x)))}
+          >
+            {s.blocked ? 'Разблокировать' : 'Заблокировать'}
+          </button>,
         ])}
       />
     )
-  }
   if (section === 'Покупатели')
     return (
       <DataList

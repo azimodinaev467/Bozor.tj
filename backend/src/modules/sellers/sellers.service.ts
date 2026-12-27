@@ -1,7 +1,7 @@
 import type { ApplicationInput, Delivery, Role } from '@bozor/shared'
 import { AppError, NotFoundError } from '../../errors/app-error'
 import type { RateLimiter } from '../../http/rate-limit'
-import type { LogoStorage } from '../uploads/logo'
+import type { ImageStorage } from '../uploads/images'
 import type { SellersRepository } from './sellers.repository'
 
 const alreadySeller = () => new AppError(409, 'ALREADY_SELLER', 'У вас уже есть магазин')
@@ -12,7 +12,7 @@ const toDelivery = (input: ApplicationInput): Delivery => ({
   pickup: input.pickup,
 })
 
-export function createSellersService(deps: { repository: SellersRepository; logos: LogoStorage; limiter: RateLimiter }) {
+export function createSellersService(deps: { repository: SellersRepository; logos: ImageStorage; limiter: RateLimiter }) {
   const { repository, logos, limiter } = deps
   return {
     async submit(user: { id: string; roles: Role[] }, input: ApplicationInput, logoFile?: Buffer): Promise<void> {

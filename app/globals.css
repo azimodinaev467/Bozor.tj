@@ -4,7 +4,7 @@
 @theme inline {
   --font-sans: Inter, system-ui, sans-serif;
   --color-canvas: #fbf5ec;
-  --color-surface: #fffaf3;
+  --color-surface: #fbf5ec;
   --color-line: #eadbc8;
   --color-ink: #3b2415;
   --color-muted: #7a6350;

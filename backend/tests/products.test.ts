@@ -1,0 +1,221 @@
+import { mkdtemp, readdir, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { productListSchema, productSchema, sellerProductSchema, type Role } from '@bozor/shared'
+import { Redis } from 'ioredis'
+import type pg from 'pg'
+import { pino } from 'pino'
+import sharp from 'sharp'
+import request from 'supertest'
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { createApp } from '../src/app'
+import { createPool } from '../src/db/pool'
+import { createSessions } from '../src/modules/auth/sessions'
+import { createTestDatabase } from './helpers/database'
+
+const ORIGIN = 'http://localhost:3000'
+let pool: pg.Pool
+let redis: Redis
+let app: ReturnType<typeof createApp>
+let uploadDir: string
+let image: Buffer
+
+beforeAll(async () => {
+  const database = await createTestDatabase('bozor_test_products')
+  database.migrate('up')
+  const logger = pino({ level: 'silent' })
+  pool = createPool(database.url, logger)
+  const redisUrl = new URL(process.env.REDIS_URL ?? 'redis://localhost:6379')
+  redisUrl.pathname = '/12'
+  redis = new Redis(redisUrl.toString())
+  uploadDir = await mkdtemp(join(tmpdir(), 'bozor-photos-'))
+  image = await sharp({ create: { width: 1600, height: 1600, channels: 3, background: '#c48b58' } })
+    .jpeg()
+    .toBuffer()
+  app = createApp({
+    pool,
+    redis,
+    logger,
+    uploadDir,
+    corsOrigin: ORIGIN,
+    codeSecret: 'test-secret-test-secret-test-secret',
+    production: false,
+    sms: { send: async () => ({ msgId: null }) },
+  })
+})
+afterAll(async () => {
+  await redis?.quit()
+  await pool?.end()
+  if (uploadDir) await rm(uploadDir, { recursive: true, force: true })
+})
+
+interface Person {
+  id: string
+  cookie: string
+}
+let phone = 900000000
+let admin: Person, seller: Person, rival: Person, buyer: Person
+let shopId: string
+
+async function signIn(...roles: Role[]): Promise<Person> {
+  const { rows } = await pool.query<{ id: string }>(
+    "INSERT INTO users (name, phone, password_hash) VALUES ('Тест', $1, 'x') RETURNING id",
+    [`992${++phone}`],
+  )
+  const id = rows[0]?.id ?? ''
+  for (const role of ['buyer', ...roles]) await pool.query('INSERT INTO user_roles (user_id, role) VALUES ($1, $2)', [id, role])
+  return { id, cookie: `sid=${await createSessions(redis).create(id)}` }
+}
+
+async function openShop(owner: Person, name: string, slug: string) {
+  const { rows } = await pool.query<{ id: string }>(
+    `INSERT INTO shops (owner_id, name, slug, category_id, city, address, phone, description)
+     VALUES ($1, $2, $3, 1, 'Душанбе', 'Рудаки 1', '992900000000', 'Описание магазина') RETURNING id`,
+    [owner.id, name, slug],
+  )
+  return rows[0]?.id ?? ''
+}
+
+const get = (path: string, who?: Person) =>
+  request(app)
+    .get(`/api/v1${path}`)
+    .set('Cookie', who?.cookie ?? '')
+const send = (method: 'post' | 'patch' | 'delete', path: string, who?: Person) => {
+  const agent = request(app)
+  return agent[method](`/api/v1${path}`)
+    .set('Origin', ORIGIN)
+    .set('Cookie', who?.cookie ?? '')
+}
+const subscribe = (id: string) => send('post', `/admin/shops/${id}/subscription`, admin)
+
+const data = (patch: object = {}) =>
+  JSON.stringify({
+    title: 'Плов с говядиной',
+    description: 'Домашний плов, порция 400 г',
+    categoryId: '5',
+    price: '50',
+    discount: '',
+    stock: '10',
+    ...patch,
+  })
+const publish = (who: Person, patch?: object) =>
+  send('post', '/seller/products', who).field('data', data(patch)).attach('photos', image, 'a.jpg')
+const list = async (query = '') => productListSchema.parse((await get(`/products${query}`)).body.data)
+const titles = async (query = '') => (await list(query)).items.map((item) => item.title)
+
+beforeEach(async () => {
+  await redis.flushdb()
+  await pool.query('TRUNCATE users, shops, products, audit_log, subscriptions RESTART IDENTITY CASCADE')
+  ;[admin, seller, rival, buyer] = [await signIn('admin'), await signIn('seller'), await signIn('seller'), await signIn()]
+  shopId = await openShop(seller, 'Вкусный дом', 'vkusnyi-dom')
+  const rivalShop = await openShop(rival, 'Соседи', 'sosedi')
+  await subscribe(shopId)
+  await subscribe(rivalShop)
+})
+
+describe('объявление', () => {
+  it('сразу видно в своей категории, в поиске, в магазине и на странице товара', async () => {
+    const created = await publish(seller, { discount: '10' })
+    expect(created.status).toBe(201)
+    const id = created.body.data.id as string
+
+    for (const query of ['', '?category=eda', '?q=ПЛОВ', '?q=порция', '?shop=vkusnyi-dom', '?tab=new', '?tab=sale'])
+      expect(await titles(query), query).toEqual(['Плов с говядиной'])
+    for (const query of ['?category=odezhda', '?category=net-takoy', '?q=телефон', '?shop=sosedi', '?tab=hits', '?max=10'])
+      expect(await titles(query), query).toEqual([])
+
+    const product = productSchema.parse((await get(`/products/${id}`)).body.data)
+    expect(product).toMatchObject({ price: 45, oldPrice: 50, stock: 10, categorySlug: 'eda', shopSlug: 'vkusnyi-dom' })
+    const photo = await request(app).get(product.photos[0] ?? '')
+    expect(photo.headers['content-type']).toBe('image/webp')
+    expect((await get('/shops/vkusnyi-dom')).body.data).toMatchObject({ name: 'Вкусный дом' })
+    expect((await get('/shops/vkusnyi-dom')).body.data.phone).toBeUndefined()
+  })
+
+  it('знаки % и _ в поиске ищутся буквально, а мусор в адресе не ломает выдачу', async () => {
+    await publish(seller)
+    expect(await titles('?q=%25')).toEqual([])
+    expect(await titles('?q=_')).toEqual([])
+    expect(await titles('?max=abc&page=-1&sort=x')).toEqual(['Плов с говядиной'])
+  })
+
+  it('без подписки не создаётся, а при отключении скрывается, но не удаляется', async () => {
+    const id = (await publish(seller)).body.data.id as string
+    await send('delete', `/admin/shops/${shopId}/subscription`, admin)
+    expect(await titles()).toEqual([])
+    expect((await get(`/products/${id}`)).status).toBe(404)
+    const refused = await publish(seller)
+    expect(refused.status).toBe(403)
+    expect(refused.body.error.code).toBe('NO_SUBSCRIPTION')
+    expect((await get('/seller/products', seller)).body.data.items).toHaveLength(1)
+    await subscribe(shopId)
+    expect(await titles()).toHaveLength(1)
+  })
+
+  it('продление прибавляется к остатку срока и пишется в журнал', async () => {
+    await subscribe(shopId)
+    const until = new Date((await get('/seller/shop', seller)).body.data.subscriptionUntil)
+    expect((until.getTime() - Date.now()) / 86_400_000).toBeGreaterThan(59)
+    expect((await pool.query("SELECT count(*)::int AS n FROM audit_log WHERE action = 'subscription.granted'")).rows[0]).toEqual({ n: 3 })
+    expect((await pool.query('SELECT count(*)::int AS n FROM subscription_plans')).rows[0]).toEqual({ n: 1 })
+  })
+
+  it('не принимает неверные поля и не картинку, лишних файлов не остаётся', async () => {
+    const before = (await readdir(uploadDir)).length
+    for (const patch of [{ price: '0' }, { discount: '99' }, { stock: '-1' }, { categoryId: '999' }, { title: '' }])
+      expect((await publish(seller, patch)).status, JSON.stringify(patch)).toBe(422)
+    expect((await send('post', '/seller/products', seller).field('data', data())).status).toBe(422)
+    const mixed = await publish(seller).attach('photos', Buffer.from('<svg/>'), 'b.png')
+    expect(mixed.status).toBe(422)
+    expect((await readdir(uploadDir)).length).toBe(before)
+    expect(await titles()).toEqual([])
+  })
+
+  it('владелец меняет товар и фото, старые файлы удаляются', async () => {
+    const id = (await publish(seller, { discount: '20' })).body.data.id as string
+    const files = (await readdir(uploadDir)).length
+    const own = sellerProductSchema.parse((await get(`/seller/products/${id}`, seller)).body.data)
+    expect(own).toMatchObject({ price: 50, discount: 20, finalPrice: 40 })
+    const updated = await send('patch', `/seller/products/${id}`, seller)
+      .field('data', data({ title: 'Плов праздничный', stock: '', categoryId: '4' }))
+      .attach('photos', image, 'c.jpg')
+    expect(updated.status).toBe(204)
+    expect((await readdir(uploadDir)).length).toBe(files)
+    expect(await titles('?category=sport')).toEqual(['Плов праздничный'])
+    expect(await titles('?category=eda')).toEqual([])
+    expect((await send('delete', `/seller/products/${id}`, seller)).status).toBe(204)
+    expect(await titles()).toEqual([])
+    expect((await get('/seller/products', seller)).body.data.items).toEqual([])
+  })
+})
+
+describe('чужой товар менять нельзя', () => {
+  it('гость, покупатель, другой продавец и админ не могут изменить и удалить', async () => {
+    const id = (await publish(seller)).body.data.id as string
+    const files = await readdir(uploadDir)
+    for (const [who, expected] of [
+      [undefined, 401],
+      [buyer, 403],
+      [rival, 404],
+      [admin, 403],
+    ] as const) {
+      const edit = await send('patch', `/seller/products/${id}`, who)
+        .field('data', data({ title: 'Взлом' }))
+        .attach('photos', image, 'x.jpg')
+      expect(edit.status).toBe(expected)
+      expect((await send('delete', `/seller/products/${id}`, who)).status).toBe(expected)
+      expect((await get(`/seller/products/${id}`, who)).status).toBe(expected)
+    }
+    expect(await titles()).toEqual(['Плов с говядиной'])
+    expect(await readdir(uploadDir)).toEqual(files)
+    expect((await get('/seller/products', rival)).body.data.items).toEqual([])
+  })
+
+  it('покупатель не создаёт объявления и не управляет подписками', async () => {
+    expect((await publish(buyer)).status).toBe(403)
+    expect((await get('/admin/shops', seller)).status).toBe(403)
+    expect((await send('post', `/admin/shops/${shopId}/subscription`, seller)).status).toBe(403)
+    expect((await send('delete', `/admin/shops/${shopId}/subscription`, buyer)).status).toBe(403)
+    expect((await subscribe('999')).status).toBe(404)
+  })
+})

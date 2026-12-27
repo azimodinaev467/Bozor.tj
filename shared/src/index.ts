@@ -119,3 +119,104 @@ export const notificationSchema = z.object({
   createdAt: z.string(),
 })
 export type Notification = z.infer<typeof notificationSchema>
+
+export const PHOTOS_MAX = 5
+export const PAGE_SIZE = 24
+
+const money = /^\d{1,7}([.,]\d{1,2})?$/
+export const productInputSchema = z.object({
+  title: text(2, 120, 'Введите название'),
+  description: text(10, 3000, 'Опишите товар: хотя бы 10 символов'),
+  categoryId: z.string().regex(/^\d{1,18}$/, 'Выберите категорию'),
+  price: z
+    .string()
+    .trim()
+    .refine((value) => money.test(value) && Number(value.replace(',', '.')) >= 1, 'Цена не меньше 1, например 45 или 45,50'),
+  discount: z
+    .string()
+    .trim()
+    .refine((value) => value === '' || (/^\d{1,2}$/.test(value) && Number(value) <= 90), 'Скидка от 0 до 90 процентов'),
+  // Пусто — без остатка (услуги).
+  stock: z
+    .string()
+    .trim()
+    .regex(/^\d{0,6}$/, 'Целое число или пусто'),
+})
+export type ProductInput = z.infer<typeof productInputSchema>
+
+export const productTabSchema = z.enum(['hits', 'new', 'sale'])
+export type ProductTab = z.infer<typeof productTabSchema>
+export const productSortSchema = z.enum(['new', 'cheap', 'expensive'])
+
+// Неверные значения из адресной строки не ломают страницу, а отбрасываются.
+const optionalPrice = z.coerce.number().min(0).max(10_000_000).optional().catch(undefined)
+export const productQuerySchema = z.object({
+  category: z.string().max(60).optional().catch(undefined),
+  shop: z.string().max(100).optional().catch(undefined),
+  q: z.string().trim().max(100).optional().catch(undefined),
+  tab: productTabSchema.optional().catch(undefined),
+  min: optionalPrice,
+  max: optionalPrice,
+  sort: productSortSchema.optional().catch(undefined),
+  page: z.coerce.number().int().min(1).max(1000).catch(1),
+})
+export type ProductQuery = z.infer<typeof productQuerySchema>
+
+export const publicCategorySchema = categorySchema.extend({ slug: z.string(), image: z.string() })
+export type PublicCategory = z.infer<typeof publicCategorySchema>
+
+export const productCardSchema = z.object({
+  id: idSchema,
+  title: z.string(),
+  price: z.number(),
+  oldPrice: z.number().nullable(),
+  image: z.string().nullable(),
+  shopName: z.string(),
+  inStock: z.boolean(),
+})
+export type ProductCard = z.infer<typeof productCardSchema>
+
+export const productListSchema = z.object({ items: z.array(productCardSchema), total: z.number(), page: z.number(), pages: z.number() })
+export type ProductList = z.infer<typeof productListSchema>
+
+export const productSchema = productCardSchema.extend({
+  description: z.string(),
+  photos: z.array(z.string()),
+  stock: z.number().nullable(),
+  categoryName: z.string(),
+  categorySlug: z.string(),
+  shopSlug: z.string(),
+  delivery: deliverySchema,
+})
+export type Product = z.infer<typeof productSchema>
+
+export const publicShopSchema = shopSchema.omit({ phone: true })
+export type PublicShop = z.infer<typeof publicShopSchema>
+
+export const sellerProductSchema = z.object({
+  id: idSchema,
+  title: z.string(),
+  description: z.string(),
+  categoryId: idSchema,
+  categoryName: z.string(),
+  price: z.number(),
+  discount: z.number(),
+  finalPrice: z.number(),
+  stock: z.number().nullable(),
+  photos: z.array(z.string()),
+})
+export type SellerProduct = z.infer<typeof sellerProductSchema>
+
+export const sellerShopSchema = shopSchema.extend({ subscriptionUntil: z.string().nullable() })
+export type SellerShop = z.infer<typeof sellerShopSchema>
+
+export const adminShopSchema = z.object({
+  id: idSchema,
+  name: z.string(),
+  slug: z.string(),
+  ownerName: z.string(),
+  ownerPhone: phoneSchema,
+  products: z.number(),
+  subscriptionUntil: z.string().nullable(),
+})
+export type AdminShop = z.infer<typeof adminShopSchema>

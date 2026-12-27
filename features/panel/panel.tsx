@@ -6,14 +6,16 @@ import { secondary, wrap, surface } from '@/lib/styles'
 import { panelNav } from '@/features/demo/seed'
 import { useStore } from '@/features/demo/store'
 import { SharedModals } from '@/features/demo/shared-modals'
+import { AdminShops } from '@/features/sellers/admin-shops'
 import { useLogout } from '@/features/auth/api'
 import { PanelBody } from '@/features/panel/panel-body'
 import { AdminApplications } from '@/features/sellers/admin-applications'
 import { useShop } from '@/features/sellers/api'
 import { SellerHome } from '@/features/sellers/seller-home'
 
-export function Panel() {
-  const { panel, section, drawer, setDrawer, panelGo, admin } = useStore()
+export function Panel({ admin }: { admin: boolean }) {
+  const { section, drawer, setDrawer, panelGo } = useStore()
+  const panel = admin ? 'Администратор' : 'Продавец'
   const logout = useLogout()
   const shop = useShop(!admin)
   const shopName = shop.data?.name ?? ''
@@ -67,6 +69,8 @@ export function Panel() {
             <SellerHome shop={shop} section={section} />
           ) : section === 'Заявки' ? (
             <AdminApplications />
+          ) : section === 'Подписки' ? (
+            <AdminShops />
           ) : (
             <>
               <p className="mb-4 text-sm text-muted">Демонстрационные данные: настоящие появятся на следующих этапах.</p>

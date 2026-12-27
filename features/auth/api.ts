@@ -13,11 +13,11 @@ export class ApiRequestError extends Error {
   }
 }
 
-export async function api(path: string, body?: object): Promise<unknown> {
+export async function api(path: string, body?: object, method?: 'PATCH' | 'DELETE'): Promise<unknown> {
   // FormData уходит как есть: браузер сам ставит границы multipart.
   const isJson = body !== undefined && !(body instanceof FormData)
   const response = await fetch(`/api/v1${path}`, {
-    method: body ? 'POST' : 'GET',
+    method: method ?? (body ? 'POST' : 'GET'),
     headers: isJson ? { 'Content-Type': 'application/json' } : undefined,
     body: body instanceof FormData ? body : body ? JSON.stringify(body) : undefined,
   }).catch(() => {

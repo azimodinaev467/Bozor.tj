@@ -1,6 +1,14 @@
 'use client'
 
-import { adminApplicationSchema, applicationSchema, categorySchema, pageSchema, shopSchema, type ApplicationStatus } from '@bozor/shared'
+import {
+  adminApplicationSchema,
+  adminShopSchema,
+  applicationSchema,
+  categorySchema,
+  pageSchema,
+  sellerShopSchema,
+  type ApplicationStatus,
+} from '@bozor/shared'
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { z } from 'zod'
 import { api } from '@/features/auth/api'
@@ -10,6 +18,7 @@ export const sellerKeys = {
   shop: ['seller', 'shop'] as const,
   categories: ['categories'] as const,
   admin: ['admin', 'applications'] as const,
+  adminShops: ['admin', 'shops'] as const,
 }
 
 export const useCategories = () =>
@@ -22,7 +31,7 @@ export const useMyApplication = () =>
   })
 
 export const useShop = (enabled: boolean) =>
-  useQuery({ queryKey: sellerKeys.shop, enabled, queryFn: async () => shopSchema.parse(await api('/seller/shop')) })
+  useQuery({ queryKey: sellerKeys.shop, enabled, queryFn: async () => sellerShopSchema.parse(await api('/seller/shop')) })
 
 export function useSubmitApplication() {
   const client = useQueryClient()
@@ -46,6 +55,24 @@ export const useAdminApplications = (status: ApplicationStatus) =>
     initialPageParam: '',
     getNextPageParam: (page) => page.nextCursor,
   })
+
+export const useAdminShops = () =>
+  useInfiniteQuery({
+    queryKey: sellerKeys.adminShops,
+    queryFn: async ({ pageParam }) =>
+      pageSchema(adminShopSchema).parse(await api(`/admin/shops${pageParam ? `?cursor=${pageParam}` : ''}`)),
+    initialPageParam: '',
+    getNextPageParam: (page) => page.nextCursor,
+  })
+
+export function useSubscription() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: ({ shopId, on }: { shopId: string; on: boolean }) =>
+      api(`/admin/shops/${shopId}/subscription`, on ? {} : undefined, on ? undefined : 'DELETE'),
+    onSettled: () => client.invalidateQueries({ queryKey: sellerKeys.adminShops }),
+  })
+}
 
 export function useReview() {
   const client = useQueryClient()

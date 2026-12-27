@@ -1,10 +1,13 @@
-import { App } from '@/features/app'
+import { ShopFrame } from '@/features/shop/shop-frame'
+import { ComingSoon } from '@/features/shop/coming-soon'
 import { Guard } from '@/lib/server/guard'
 
 export default function Page() {
   return (
     <Guard>
-      <App initialPage="Чаты" />
+      <ShopFrame>
+        <ComingSoon title="Чаты">Чаты с продавцами и поддержкой заработают позже.</ComingSoon>
+      </ShopFrame>
     </Guard>
   )
 }

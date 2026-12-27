@@ -1,0 +1,65 @@
+'use client'
+
+import type { SellerProduct } from '@bozor/shared'
+import { useState } from 'react'
+import { Icon } from '@/components/icon'
+import { Empty, LoadError, Loading } from '@/components/query-state'
+import { FormError } from '@/features/auth/auth-card'
+import { money } from '@/lib/format'
+import { primary, secondary, surface } from '@/lib/styles'
+import { useDeleteProduct, useMyProducts } from './api'
+import { ProductForm } from './product-form'
+
+export function SellerProducts({ subscribed }: { subscribed: boolean }) {
+  const list = useMyProducts()
+  const remove = useDeleteProduct()
+  // undefined — форма закрыта, null — новое объявление.
+  const [editing, setEditing] = useState<SellerProduct | null>()
+  if (editing !== undefined) return <ProductForm key={editing?.id ?? 'new'} product={editing} close={() => setEditing(undefined)} />
+  if (list.isPending) return <Loading />
+  if (list.isError) return <LoadError error={list.error} retry={() => list.refetch()} />
+  const products = list.data.pages.flatMap((page) => page.items)
+  return (
+    <div className="grid gap-3">
+      {subscribed ? (
+        <button className={primary} onClick={() => setEditing(null)}>
+          <Icon name="plus" size={18} />
+          Добавить товар
+        </button>
+      ) : (
+        <p role="status" className={`${surface} p-5 text-danger`}>
+          Подписка не активна: объявления скрыты от покупателей, новые добавить нельзя.
+        </p>
+      )}
+      <FormError error={remove.error} />
+      {!products.length && <Empty>Пока нет товаров</Empty>}
+      {products.map((p) => (
+        <article key={p.id} className={`${surface} flex flex-wrap items-center gap-3 p-4`}>
+          {p.photos[0] && <img src={p.photos[0]} alt="" loading="lazy" className="size-16 rounded-2xl object-cover" />}
+          <div className="mr-auto min-w-40 flex-1 text-sm break-words">
+            <strong>{p.title}</strong>
+            <p className="text-muted">
+              {p.categoryName} · {money(p.finalPrice)}
+              {p.discount > 0 && ` (−${p.discount}%)`} · {p.stock === null ? 'без остатка' : `остаток: ${p.stock}`}
+            </p>
+          </div>
+          <button className={secondary} onClick={() => setEditing(p)}>
+            Изменить
+          </button>
+          <button
+            className={secondary}
+            disabled={remove.isPending}
+            onClick={() => window.confirm(`Удалить «${p.title}»?`) && remove.mutate(p.id)}
+          >
+            Удалить
+          </button>
+        </article>
+      ))}
+      {list.hasNextPage && (
+        <button className={secondary} disabled={list.isFetchingNextPage} onClick={() => list.fetchNextPage()}>
+          Показать ещё
+        </button>
+      )}
+    </div>
+  )
+}

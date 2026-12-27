@@ -5,7 +5,7 @@ import { Guard } from '@/lib/server/guard'
 export default function Page() {
   return (
     <Guard role="seller">
-      <App initialPath="/seller" />
+      <App panel="seller" />
     </Guard>
   )
 }

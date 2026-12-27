@@ -4,7 +4,7 @@ import { Guard } from '@/lib/server/guard'
 export default function Page() {
   return (
     <Guard role="admin">
-      <App initialPath="/admin" initialSection="Заявки" />
+      <App panel="admin" initialSection="Заявки" />
     </Guard>
   )
 }

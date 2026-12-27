@@ -54,15 +54,15 @@ describe('схема базы', () => {
   })
 
   it('не принимает неверный и повторный телефон', async () => {
-    await expect(addUser('900000000')).rejects.toThrow(/check constraint/)
+    await expect(addUser('900000000')).rejects.toMatchObject({ code: '23514' })
     await addUser('992900000001')
-    await expect(addUser('992900000001')).rejects.toThrow(/duplicate key/)
+    await expect(addUser('992900000001')).rejects.toMatchObject({ code: '23505' })
   })
 
   it('не принимает повторное событие оплаты', async () => {
     const insert = () => pool.query("INSERT INTO payment_events (provider, event_id, payload) VALUES ('test', 'e1', '{}')")
     await insert()
-    await expect(insert()).rejects.toThrow(/duplicate key/)
+    await expect(insert()).rejects.toMatchObject({ code: '23505' })
   })
 
   it('не даёт остатку уйти в минус', async () => {
@@ -75,9 +75,9 @@ describe('схема базы', () => {
       "INSERT INTO products (shop_id, category_id, title, description, price, stock) VALUES ($1, 1, 'Мёд', 'о', 89, 1) RETURNING id",
       [shop.rows[0].id],
     )
-    await expect(pool.query('UPDATE products SET stock = stock - 2 WHERE id = $1', [product.rows[0].id])).rejects.toThrow(
-      /check constraint/,
-    )
+    await expect(pool.query('UPDATE products SET stock = stock - 2 WHERE id = $1', [product.rows[0].id])).rejects.toMatchObject({
+      code: '23514',
+    })
   })
 
   it('транзакция откатывается при ошибке и освобождает соединение', async () => {

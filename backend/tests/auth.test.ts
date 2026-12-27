@@ -237,6 +237,32 @@ describe('права ролей', () => {
   })
 })
 
+describe('закрытые разделы API', () => {
+  const paths = ['/admin', '/admin/users', '/admin/payments/1', '/seller', '/seller/orders', '/seller/products/1']
+  const call = (method: 'get' | 'post' | 'patch' | 'delete', path: string, cookie?: string) => {
+    const pending = request(app)[method](`/api/v1${path}`).set('Origin', ORIGIN)
+    return cookie ? pending.set('Cookie', cookie) : pending
+  }
+
+  it('гость и поддельный cookie получают 401', async () => {
+    for (const path of paths)
+      for (const method of ['get', 'post', 'patch', 'delete'] as const) {
+        expect((await call(method, path)).status, `${method} ${path}`).toBe(401)
+        expect((await call(method, path, 'sid=fake')).status, `${method} ${path}`).toBe(401)
+      }
+  })
+
+  it('покупатель получает 403', async () => {
+    await post('/sms', { phone: PHONE, purpose: 'register' })
+    const code = String(sent.at(-1)?.text.match(/\d{6}/)?.[0])
+    const registered = await post('/register', { name: 'Покупатель', phone: PHONE, password: PASSWORD, code })
+    const cookie = String(registered.headers['set-cookie']).split(';')[0] ?? ''
+    for (const path of paths)
+      for (const method of ['get', 'post', 'patch', 'delete'] as const)
+        expect((await call(method, path, cookie)).status, `${method} ${path}`).toBe(403)
+  })
+})
+
 describe('сессии', () => {
   it('срок списка сессий продлевается вместе с сессией', async () => {
     const sessions = createSessions(redis)

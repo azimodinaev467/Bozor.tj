@@ -1,5 +1,11 @@
 import { App } from '@/features/app'
+import { Guard } from '@/lib/server/guard'
 
+// Проверка стоит в самой странице: Next может отдать страницу, не выполняя layout.
 export default function Page() {
-  return <App initialPath="/admin" />
+  return (
+    <Guard role="admin">
+      <App initialPath="/admin" />
+    </Guard>
+  )
 }

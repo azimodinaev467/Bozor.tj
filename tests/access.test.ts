@@ -1,0 +1,69 @@
+/// <reference types="vite/client" />
+import type { Role, User } from '@bozor/shared'
+import { NextRequest } from 'next/server'
+import type { ReactElement, ReactNode } from 'react'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { Forbidden } from '@/components/forbidden'
+import { Guard } from '@/lib/server/guard'
+import { getSession } from '@/lib/server/session'
+import { config, middleware } from '@/middleware'
+
+vi.mock('@/lib/server/session', () => ({ getSession: vi.fn() }))
+vi.mock('next/headers', () => ({ headers: async () => new Headers({ 'x-pathname': '/closed' }) }))
+
+type GuardElement = ReactElement<{ role?: Role; children: ReactNode }>
+
+const pages = import.meta.glob<{ default: () => GuardElement }>('../app/**/page.tsx')
+const CLOSED: Record<string, Role | undefined> = { admin: 'admin', seller: 'seller', profile: undefined }
+
+// «../app/(protected)/admin/[[...section]]/page.tsx» → «admin»
+const section = (file: string) => file.split('/').find((part, i) => i > 1 && !part.startsWith('(')) ?? ''
+const closed = Object.keys(pages).filter((file) => section(file) in CLOSED)
+
+const user = (...roles: Role[]): User => ({ id: '1', name: 'Тест', phone: '992900000001', roles })
+const session = (value: User | null) => vi.mocked(getSession).mockResolvedValue(value)
+
+beforeEach(() => vi.mocked(getSession).mockReset())
+
+describe('закрытые страницы', () => {
+  it('найдены все разделы', () => {
+    expect([...new Set(closed.map(section))].sort()).toEqual(Object.keys(CLOSED).sort())
+  })
+
+  describe.each(closed)('%s', (file) => {
+    const role = CLOSED[section(file)]
+    const guard = async () => {
+      const element = ((await pages[file]?.()) as { default: () => GuardElement }).default()
+      expect(element.type, 'страница должна сама проверять доступ через Guard').toBe(Guard)
+      expect(element.props.role).toBe(role)
+      return element.props
+    }
+
+    it('гостя отправляет на вход', async () => {
+      session(null)
+      await expect(Guard(await guard())).rejects.toMatchObject({ digest: expect.stringContaining('/login?next=%2Fclosed') })
+    })
+
+    it('пускает только нужную роль', async () => {
+      const props = await guard()
+      session(user('buyer'))
+      const forBuyer = (await Guard(props)) as ReactElement
+      if (role) expect(forBuyer.type).toBe(Forbidden)
+      else expect(forBuyer).toBe(props.children)
+      session(user('buyer', role ?? 'buyer'))
+      expect(await Guard(props)).toBe(props.children)
+    })
+  })
+})
+
+describe('middleware', () => {
+  it.each(['/admin', '/admin/payments', '/seller', '/seller/orders', '/profile'])('гость на %s уходит на вход', (path) => {
+    const response = middleware(new NextRequest(`http://localhost:3000${path}`))
+    expect(response.status).toBe(307)
+    expect(response.headers.get('location')).toBe(`http://localhost:3000/login?next=${encodeURIComponent(path)}`)
+  })
+
+  it('стоит на всех закрытых разделах', () => {
+    expect(config.matcher).toEqual(expect.arrayContaining(Object.keys(CLOSED).map((name) => `/${name}/:path*`)))
+  })
+})

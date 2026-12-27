@@ -3,14 +3,30 @@ import { createApp } from './app'
 import { loadEnv } from './config/env'
 import { createPool } from './db/pool'
 import { createRedis } from './db/redis'
-import { createHealthRepository } from './modules/health/health.repository'
+import { createOsonSmsSender } from './modules/sms/osonsms.sender'
+import { createConsoleSender } from './modules/sms/sms.sender'
 
 const env = loadEnv()
 const logger = pino({ level: env.NODE_ENV === 'test' ? 'silent' : 'info' })
 const pool = createPool(env.DATABASE_URL, logger)
 const redis = createRedis(env.REDIS_URL, logger)
 
-const app = createApp({ corsOrigin: env.CORS_ORIGIN, logger, health: createHealthRepository(pool, redis) })
+// Схема env гарантирует: в production все три значения заданы.
+const sms =
+  env.OSONSMS_LOGIN && env.OSONSMS_TOKEN && env.OSONSMS_SENDER
+    ? createOsonSmsSender({ login: env.OSONSMS_LOGIN, token: env.OSONSMS_TOKEN, from: env.OSONSMS_SENDER })
+    : createConsoleSender(logger)
+
+const app = createApp({
+  pool,
+  redis,
+  sms,
+  logger,
+  corsOrigin: env.CORS_ORIGIN,
+  codeSecret: env.CODE_SECRET,
+  production: env.NODE_ENV === 'production',
+  trustProxy: env.TRUST_PROXY,
+})
 const server = app.listen(env.PORT, (error) => {
   if (error) throw error
   logger.info(`API слушает порт ${env.PORT}`)

@@ -17,10 +17,14 @@
     "prepare": "simple-git-hooks"
   },
   "dependencies": {
+    "@bozor/shared": "^0.1.0",
+    "@hookform/resolvers": "^7.0.34",
     "@tanstack/react-query": "^5.108.11",
     "next": "^15.0.0",
     "react": "^19.0.0",
-    "react-dom": "^19.0.0"
+    "react-dom": "^19.0.0",
+    "react-hook-form": "^7.94.0",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.5",

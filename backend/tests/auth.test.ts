@@ -1,0 +1,257 @@
+import { userSchema } from '@bozor/shared'
+import { Redis } from 'ioredis'
+import type pg from 'pg'
+import { pino } from 'pino'
+import request from 'supertest'
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { createApp } from '../src/app'
+import { createPool } from '../src/db/pool'
+import { createSessions, SESSION_SECONDS } from '../src/modules/auth/sessions'
+import type { SmsMessage } from '../src/modules/sms/sms.sender'
+import { createTestDatabase } from './helpers/database'
+
+const ORIGIN = 'http://localhost:3000'
+const PHONE = '992900000001'
+const PASSWORD = 'correct-horse-1'
+
+let pool: pg.Pool
+let redis: Redis
+let app: ReturnType<typeof createApp>
+let sent: SmsMessage[] = []
+let smsFails = false
+
+beforeAll(async () => {
+  const database = await createTestDatabase('bozor_test_auth')
+  database.migrate('up')
+  const logger = pino({ level: 'silent' })
+  pool = createPool(database.url, logger)
+  // База Redis номер 15 отведена под тесты и очищается.
+  const redisUrl = new URL(process.env.REDIS_URL ?? 'redis://localhost:6379')
+  redisUrl.pathname = '/15'
+  redis = new Redis(redisUrl.toString())
+  app = createApp({
+    pool,
+    redis,
+    logger,
+    corsOrigin: ORIGIN,
+    codeSecret: 'test-secret-test-secret-test-secret',
+    production: false,
+    trustProxy: 'loopback',
+    sms: {
+      async send(message) {
+        if (smsFails) throw new Error('нет связи')
+        sent.push(message)
+        return { msgId: 'm1' }
+      },
+    },
+  })
+})
+afterAll(async () => {
+  await redis?.quit()
+  await pool?.end()
+})
+beforeEach(async () => {
+  sent = []
+  smsFails = false
+  await redis.flushdb()
+  await pool.query('TRUNCATE users, sms_codes RESTART IDENTITY CASCADE')
+})
+
+const post = (path: string, body: object, cookie?: string) => {
+  const call = request(app).post(`/api/v1/auth${path}`).set('Origin', ORIGIN)
+  return (cookie ? call.set('Cookie', cookie) : call).send(body)
+}
+const get = (path: string, cookie?: string) => {
+  const call = request(app).get(`/api/v1${path}`)
+  return cookie ? call.set('Cookie', cookie) : call
+}
+const lastCode = () => sent.at(-1)?.text.match(/\d{6}/)?.[0] ?? ''
+const cookieOf = (response: request.Response) => String(response.headers['set-cookie']?.[0]).split(';')[0] as string
+const sendCode = async (phone = PHONE, purpose = 'register') => {
+  await redis.del(`limit:sms-cooldown:${phone}`)
+  return post('/sms', { phone, purpose })
+}
+const register = async (phone = PHONE) => {
+  await sendCode(phone)
+  const response = await post('/register', { name: 'Тест', phone, password: PASSWORD, code: lastCode() })
+  expect(response.status).toBe(201)
+  return { response, cookie: cookieOf(response), id: String(response.body.data.id) }
+}
+
+describe('регистрация', () => {
+  it('создаёт покупателя с httpOnly cookie; пароль и код хранятся хэшами', async () => {
+    const { response, cookie } = await register('+992 90 000-00-01')
+    expect(userSchema.parse(response.body.data)).toMatchObject({ phone: PHONE, roles: ['buyer'] })
+    expect(String(response.headers['set-cookie'])).toMatch(/HttpOnly/)
+    expect(String(response.headers['set-cookie'])).toMatch(/SameSite=Lax/)
+    expect((await get('/auth/me', cookie)).body.data.phone).toBe(PHONE)
+
+    const user = await pool.query('SELECT password_hash FROM users')
+    expect(user.rows[0].password_hash).toMatch(/^\$argon2id\$/)
+    const code = await pool.query('SELECT code_hash, msg_id FROM sms_codes')
+    expect(code.rows[0].code_hash).toHaveLength(64)
+    expect(code.rows[0].code_hash).not.toContain(lastCode())
+    expect(code.rows[0].msg_id).toBe('m1')
+  })
+
+  it('роль из запроса игнорируется: админом не зарегистрироваться', async () => {
+    await sendCode()
+    const response = await post('/register', { name: 'Х', phone: PHONE, password: PASSWORD, code: lastCode(), roles: ['admin'] })
+    expect(response.body.data.roles).toEqual(['buyer'])
+  })
+
+  it('после 5 неверных попыток не принимает и верный код', async () => {
+    await sendCode()
+    const code = lastCode()
+    const wrong = code === '000000' ? '111111' : '000000'
+    for (let i = 0; i < 5; i++)
+      expect((await post('/register', { name: 'Т', phone: PHONE, password: PASSWORD, code: wrong })).status).toBe(400)
+    const response = await post('/register', { name: 'Т', phone: PHONE, password: PASSWORD, code })
+    expect(response.body.error.code).toBe('BAD_CODE')
+  })
+
+  it('не принимает просроченный код', async () => {
+    await sendCode()
+    await pool.query("UPDATE sms_codes SET expires_at = now() - interval '1 second'")
+    expect((await post('/register', { name: 'Т', phone: PHONE, password: PASSWORD, code: lastCode() })).status).toBe(400)
+  })
+
+  it('один код из двух одновременных запросов срабатывает один раз', async () => {
+    await sendCode()
+    const body = { name: 'Т', phone: PHONE, password: PASSWORD, code: lastCode() }
+    const results = await Promise.all([post('/register', body), post('/register', body)])
+    expect(results.map((r) => r.status).sort()).toEqual([201, 400])
+  })
+
+  it('для занятого номера отвечает так же, но кода не шлёт', async () => {
+    await register()
+    const response = await sendCode()
+    expect(response.status).toBe(200)
+    expect(sent.at(-1)?.text).not.toMatch(/\d{6}/)
+  })
+})
+
+describe('лимиты SMS', () => {
+  it('повторная отправка не раньше чем через 60 секунд', async () => {
+    await post('/sms', { phone: PHONE, purpose: 'register' })
+    const again = await post('/sms', { phone: PHONE, purpose: 'register' })
+    expect(again.status).toBe(429)
+    expect(Number(again.headers['retry-after'])).toBeGreaterThan(50)
+    expect(sent).toHaveLength(1)
+  })
+
+  it('не больше 5 в час на номер', async () => {
+    for (let i = 0; i < 5; i++) expect((await sendCode()).status).toBe(200)
+    expect((await sendCode()).status).toBe(429)
+  })
+
+  it('не больше 20 в час с одного IP на разные номера', async () => {
+    for (let i = 0; i < 20; i++) expect((await sendCode(`9929000001${String(i).padStart(2, '0')}`)).status).toBe(200)
+    expect((await sendCode('992900000999')).status).toBe(429)
+  })
+
+  it('если SMS не ушёл, код удаляется и можно повторить сразу', async () => {
+    smsFails = true
+    expect((await post('/sms', { phone: PHONE, purpose: 'register' })).status).toBe(502)
+    expect((await pool.query('SELECT 1 FROM sms_codes')).rowCount).toBe(0)
+    smsFails = false
+    expect((await post('/sms', { phone: PHONE, purpose: 'register' })).status).toBe(200)
+  })
+})
+
+describe('вход и выход', () => {
+  it('неверный телефон и неверный пароль дают одинаковый ответ', async () => {
+    await register()
+    const noUser = await post('/login', { phone: '992900000777', password: PASSWORD })
+    const badPassword = await post('/login', { phone: PHONE, password: 'wrong-password' })
+    expect(noUser.status).toBe(401)
+    expect(noUser.body).toEqual(badPassword.body)
+  })
+
+  it('после 10 попыток блокирует даже верный пароль', async () => {
+    await register()
+    for (let i = 0; i < 10; i++) await post('/login', { phone: PHONE, password: 'wrong-password' })
+    expect((await post('/login', { phone: PHONE, password: PASSWORD })).status).toBe(429)
+  })
+
+  it('выход уничтожает сессию на сервере', async () => {
+    const { cookie } = await register()
+    expect((await post('/logout', {}, cookie)).status).toBe(204)
+    expect((await get('/auth/me', cookie)).status).toBe(401)
+  })
+
+  it('блокировка действует на открытую сессию и на вход', async () => {
+    const { cookie } = await register()
+    await pool.query('UPDATE users SET blocked_at = now()')
+    expect((await get('/auth/me', cookie)).status).toBe(401)
+    expect((await post('/login', { phone: PHONE, password: PASSWORD })).status).toBe(403)
+  })
+
+  it('выдуманная cookie не даёт входа', async () => {
+    expect((await get('/auth/me', 'sid=fake')).status).toBe(401)
+  })
+})
+
+describe('восстановление пароля', () => {
+  it('меняет пароль и закрывает все старые сессии', async () => {
+    const { cookie } = await register()
+    await sendCode(PHONE, 'reset_password')
+    expect((await post('/reset-password', { phone: PHONE, password: 'new-password-2', code: lastCode() })).status).toBe(204)
+    expect((await get('/auth/me', cookie)).status).toBe(401)
+    expect((await post('/login', { phone: PHONE, password: PASSWORD })).status).toBe(401)
+    expect((await post('/login', { phone: PHONE, password: 'new-password-2' })).status).toBe(200)
+  })
+
+  it('для незнакомого номера отвечает так же и ничего не шлёт', async () => {
+    expect((await sendCode('992900000888', 'reset_password')).status).toBe(200)
+    expect(sent).toHaveLength(0)
+  })
+
+  it('код регистрации не подходит для смены пароля', async () => {
+    await sendCode()
+    expect((await post('/reset-password', { phone: PHONE, password: 'new-password-2', code: lastCode() })).status).toBe(400)
+  })
+})
+
+describe('права ролей', () => {
+  const paths = ['/admin/anything', '/seller/anything']
+
+  it('гость получает 401, покупатель 403', async () => {
+    const { cookie } = await register()
+    for (const path of paths) {
+      expect((await get(path)).status).toBe(401)
+      expect((await get(path, cookie)).status).toBe(403)
+    }
+  })
+
+  it('продавец проходит только к продавцу, админ только в админку; снятие роли действует сразу', async () => {
+    const { cookie, id } = await register()
+    await pool.query("INSERT INTO user_roles (user_id, role) VALUES ($1, 'seller')", [id])
+    // 404: проверка роли пройдена, а такого маршрута нет.
+    expect((await get('/seller/anything', cookie)).status).toBe(404)
+    expect((await get('/admin/anything', cookie)).status).toBe(403)
+
+    await pool.query("UPDATE user_roles SET role = 'admin' WHERE user_id = $1 AND role = 'seller'", [id])
+    expect((await get('/admin/anything', cookie)).status).toBe(404)
+    expect((await get('/seller/anything', cookie)).status).toBe(403)
+  })
+})
+
+describe('сессии', () => {
+  it('срок списка сессий продлевается вместе с сессией', async () => {
+    const sessions = createSessions(redis)
+    const token = await sessions.create('1')
+    await redis.expire('user-sessions:1', 10)
+    expect(await sessions.userId(token)).toBe('1')
+    expect(await redis.ttl('user-sessions:1')).toBeGreaterThan(SESSION_SECONDS - 60)
+  })
+})
+
+describe('CSRF', () => {
+  it('изменяющий запрос без своего Origin отклоняется', async () => {
+    const without = await request(app).post('/api/v1/auth/login').send({ phone: PHONE, password: PASSWORD })
+    const foreign = await request(app).post('/api/v1/auth/logout').set('Origin', 'https://evil.example')
+    expect(without.status).toBe(403)
+    expect(foreign.status).toBe(403)
+  })
+})

@@ -1,4 +1,6 @@
 import { healthSchema } from '@bozor/shared'
+import type { Redis } from 'ioredis'
+import type pg from 'pg'
 import { pino } from 'pino'
 import request from 'supertest'
 import { describe, expect, it } from 'vitest'
@@ -9,7 +11,18 @@ const up = async () => {}
 const down = async () => {
   throw new Error('нет соединения')
 }
-const appWith = (health: HealthRepository) => createApp({ corsOrigin: 'http://localhost:3000', logger: pino({ level: 'silent' }), health })
+const appWith = (health: HealthRepository) =>
+  createApp({
+    // Эти тесты не трогают базу, Redis и SMS.
+    pool: {} as pg.Pool,
+    redis: {} as Redis,
+    sms: { send: async () => ({ msgId: null }) },
+    codeSecret: 'x'.repeat(32),
+    production: false,
+    corsOrigin: 'http://localhost:3000',
+    logger: pino({ level: 'silent' }),
+    health,
+  })
 
 describe('GET /health', () => {
   it('200, когда база и Redis отвечают', async () => {
@@ -35,7 +48,11 @@ describe('ошибки и безопасность', () => {
   })
 
   it('сломанный JSON: 400, без подробностей сервера', async () => {
-    const response = await request(app).post('/api/v1/nope').set('Content-Type', 'application/json').send('{')
+    const response = await request(app)
+      .post('/api/v1/nope')
+      .set('Origin', 'http://localhost:3000')
+      .set('Content-Type', 'application/json')
+      .send('{')
     expect(response.status).toBe(400)
     expect(JSON.stringify(response.body)).not.toContain('SyntaxError')
   })

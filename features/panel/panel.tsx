@@ -6,12 +6,12 @@ import { secondary, wrap, surface } from '@/lib/styles'
 import { panelNav } from '@/features/demo/seed'
 import { useStore } from '@/features/demo/store'
 import { SharedModals } from '@/features/demo/shared-modals'
-import { PanelLogin } from '@/features/panel/panel-login'
+import { useLogout } from '@/features/auth/api'
 import { PanelBody } from '@/features/panel/panel-body'
 
 export function Panel() {
-  const { panel, navigate, section, drawer, setDrawer, authed, setAuthed, setActiveShop, panelGo, admin } = useStore()
-  if (!authed[panel]) return <PanelLogin />
+  const { panel, section, drawer, setDrawer, setActiveShop, panelGo, admin } = useStore()
+  const logout = useLogout()
   return (
     <div className="min-h-screen bg-canvas text-ink">
       <header className="bg-[linear-gradient(135deg,#c48b58,#b08057_60%,#9e7b4f)] text-white">
@@ -20,13 +20,13 @@ export function Panel() {
           <div className="flex items-center gap-2">
             <span className="hidden text-sm font-semibold sm:inline">{admin ? 'Администратор' : 'Продавец · Sound Lab'}</span>
             <button
-              onClick={() => navigate('/')}
+              onClick={() => window.location.assign('/')}
               className="min-h-11 cursor-pointer rounded-2xl bg-white/20 px-4 text-sm font-semibold hover:bg-white/30"
             >
               На сайт
             </button>
             <button
-              onClick={() => setAuthed((a) => ({ ...a, [panel]: false }))}
+              onClick={() => logout.mutate()}
               className="min-h-11 cursor-pointer rounded-2xl bg-white/20 px-4 text-sm font-semibold hover:bg-white/30"
             >
               Выйти
@@ -61,6 +61,7 @@ export function Panel() {
             <p className="text-sm font-semibold text-accent">{admin ? 'Панель администратора' : 'Кабинет продавца · Sound Lab'}</p>
             <h1 className="mt-1 text-3xl font-extrabold tracking-tight sm:text-4xl">{section}</h1>
           </div>
+          <p className="mb-4 text-sm text-muted">Демонстрационные данные: настоящие появятся на следующих этапах.</p>
           <PanelBody />
         </div>
       </main>

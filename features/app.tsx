@@ -9,9 +9,9 @@ function Screen() {
   return panel ? <Panel /> : <Shop />
 }
 
-export function App() {
+export function App({ initialPath = '/', initialPage = 'Главная' }: { initialPath?: string; initialPage?: string }) {
   return (
-    <StoreProvider>
+    <StoreProvider path={initialPath} initialPage={initialPage}>
       <Screen />
     </StoreProvider>
   )

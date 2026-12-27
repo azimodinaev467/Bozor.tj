@@ -1,12 +1,27 @@
 import { z } from 'zod'
 
-const envSchema = z.object({
-  NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
-  PORT: z.coerce.number().int().positive().default(4000),
-  DATABASE_URL: z.url({ protocol: /^postgres(ql)?$/ }),
-  REDIS_URL: z.url({ protocol: /^rediss?$/ }),
-  CORS_ORIGIN: z.url(),
-})
+const optional = z.preprocess((value) => (value === '' ? undefined : value), z.string().optional())
+
+const envSchema = z
+  .object({
+    NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+    PORT: z.coerce.number().int().positive().default(4000),
+    DATABASE_URL: z.url({ protocol: /^postgres(ql)?$/ }),
+    REDIS_URL: z.url({ protocol: /^rediss?$/ }),
+    CORS_ORIGIN: z.url(),
+    CODE_SECRET: z.string().min(32),
+    OSONSMS_LOGIN: optional,
+    OSONSMS_TOKEN: optional,
+    OSONSMS_SENDER: optional,
+    TRUST_PROXY: optional,
+  })
+  .superRefine((env, ctx) => {
+    const sms = [env.OSONSMS_LOGIN, env.OSONSMS_TOKEN, env.OSONSMS_SENDER]
+    const filled = sms.filter(Boolean).length
+    if (filled !== 3 && (filled !== 0 || env.NODE_ENV === 'production')) {
+      ctx.addIssue({ code: 'custom', path: ['OSONSMS_LOGIN, OSONSMS_TOKEN, OSONSMS_SENDER'], message: 'нужны все три' })
+    }
+  })
 
 export type Env = z.infer<typeof envSchema>
 

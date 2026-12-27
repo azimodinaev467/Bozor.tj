@@ -1,7 +1,7 @@
 import type { ApiError } from '@bozor/shared'
 import type { ErrorRequestHandler, RequestHandler } from 'express'
 import { ZodError } from 'zod'
-import { AppError, NotFoundError, ValidationError } from '../errors/app-error'
+import { AppError, NotFoundError, TooManyRequestsError, ValidationError } from '../errors/app-error'
 
 export const notFound: RequestHandler = () => {
   throw new NotFoundError()
@@ -20,6 +20,7 @@ function toAppError(error: unknown): AppError {
 export const errorHandler: ErrorRequestHandler = (error: unknown, req, res, next) => {
   if (res.headersSent) return next(error)
   const appError = toAppError(error)
+  if (appError instanceof TooManyRequestsError) res.setHeader('Retry-After', appError.retryAfter)
   if (appError.status >= 500) req.log.error({ err: error }, 'необработанная ошибка')
   const body: ApiError = { error: { code: appError.code, message: appError.message, details: appError.details } }
   res.status(appError.status).json(body)

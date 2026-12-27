@@ -5,6 +5,7 @@ import { money, date } from '@/lib/format'
 import { primary, field } from '@/lib/styles'
 import { categories } from '@/features/catalog/data'
 import { useStore } from '@/features/demo/store'
+import { useMe } from '@/features/auth/api'
 
 export function ShopModals() {
   const {
@@ -25,14 +26,13 @@ export function ShopModals() {
     modal,
     setModal,
     setNotice,
-    name,
-    setName,
     setProfileTab,
     total,
     delivery,
     go,
     filtered,
   } = useStore()
+  const name = useMe().data?.name
   return (
     <>
       {modal === 'filter' && (
@@ -105,7 +105,8 @@ export function ShopModals() {
             }}
           >
             <p className="text-sm text-muted">
-              Оплата при получении · {delivery ? `доставка ${money(delivery)}` : 'доставка бесплатная'}. Реальная доставка не оформляется.
+              Демо-заказ, деньги не списываются · {delivery ? `доставка ${money(delivery)}` : 'доставка бесплатная'}. Реальная доставка не
+              оформляется.
             </p>
             <label className="grid gap-1 text-sm font-semibold">
               Получатель
@@ -120,37 +121,6 @@ export function ShopModals() {
               <input className={field} required />
             </label>
             <button className={primary}>Подтвердить · {money(total + delivery)}</button>
-          </form>
-        </Modal>
-      )}
-      {(modal === 'login' || modal === 'signup') && (
-        <Modal title={modal === 'login' ? 'Вход' : 'Регистрация'} close={() => setModal('')}>
-          <form
-            className="grid gap-3"
-            onSubmit={(e) => {
-              e.preventDefault()
-              const f = new FormData(e.currentTarget)
-              setName(String(f.get('name') || f.get('email')))
-              setModal('')
-              setNotice('Демо-профиль активен')
-            }}
-          >
-            <p className="text-sm text-muted">Это демонстрация без аккаунта. Не вводите реальные данные.</p>
-            {modal === 'signup' && (
-              <label className="grid gap-1 text-sm font-semibold">
-                Имя
-                <input className={field} name="name" required />
-              </label>
-            )}
-            <label className="grid gap-1 text-sm font-semibold">
-              Электронная почта
-              <input className={field} type="email" name="email" required />
-            </label>
-            <label className="grid gap-1 text-sm font-semibold">
-              Демо-пароль
-              <input className={field} type="password" minLength={4} required />
-            </label>
-            <button className={primary}>{modal === 'login' ? 'Войти в демо' : 'Создать демо-профиль'}</button>
           </form>
         </Modal>
       )}

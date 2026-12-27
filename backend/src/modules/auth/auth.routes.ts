@@ -1,0 +1,52 @@
+import { loginSchema, registerSchema, resetPasswordSchema, sendCodeSchema } from '@bozor/shared'
+import { type CookieOptions, type Response, Router, type RequestHandler } from 'express'
+import { RESEND_SECONDS, toUser, type AuthService } from './auth.service'
+import { sessionToken } from './auth.middleware'
+import { SESSION_SECONDS, type Sessions } from './sessions'
+
+export function authRoutes(deps: {
+  service: AuthService
+  sessions: Sessions
+  auth: RequestHandler
+  cookieName: string
+  secureCookie: boolean
+}): Router {
+  const { service, sessions, auth, cookieName } = deps
+  const router = Router()
+  const cookie: CookieOptions = { httpOnly: true, sameSite: 'lax', secure: deps.secureCookie, path: '/' }
+  const signIn = (res: Response, token: string) => res.cookie(cookieName, token, { ...cookie, maxAge: SESSION_SECONDS * 1000 })
+
+  router.use((_req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store')
+    next()
+  })
+  router.post('/sms', async (req, res) => {
+    const { phone, purpose } = sendCodeSchema.parse(req.body)
+    await service.sendCode(phone, purpose, req.ip ?? 'unknown')
+    res.json({ data: { retryAfter: RESEND_SECONDS } })
+  })
+  router.post('/register', async (req, res) => {
+    const { user, token } = await service.register(registerSchema.parse(req.body))
+    signIn(res, token).status(201).json({ data: user })
+  })
+  router.post('/login', async (req, res) => {
+    const { phone, password } = loginSchema.parse(req.body)
+    const { user, token } = await service.login(phone, password, req.ip ?? 'unknown')
+    const previous = sessionToken(req, cookieName)
+    if (previous) await sessions.destroy(previous)
+    signIn(res, token).json({ data: user })
+  })
+  router.post('/logout', async (req, res) => {
+    const token = sessionToken(req, cookieName)
+    if (token) await sessions.destroy(token)
+    res.clearCookie(cookieName, cookie).status(204).end()
+  })
+  router.post('/reset-password', async (req, res) => {
+    await service.resetPassword(resetPasswordSchema.parse(req.body))
+    res.status(204).end()
+  })
+  router.get('/me', auth, (req, res) => {
+    res.json({ data: req.user && toUser(req.user) })
+  })
+  return router
+}

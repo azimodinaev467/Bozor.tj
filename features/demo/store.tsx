@@ -6,25 +6,11 @@ import { date } from '@/lib/format'
 import { initialProducts, type Product } from '@/features/catalog/data'
 import { ordersSeed, storesSeed, reportsSeed, SUB_PRICE } from '@/features/demo/seed'
 
-function useStoreValue() {
-  const [path, setPath] = useState('/')
+function useStoreValue(path: string, initialPage: string) {
   const panel = path.startsWith('/admin') ? 'Администратор' : path.startsWith('/seller') ? 'Продавец' : ''
-  const navigate = (to: string) => {
-    window.history.pushState({}, '', to)
-    setPath(to)
-    window.scrollTo(0, 0)
-  }
-  useEffect(() => {
-    const f = () => setPath(window.location.pathname)
-    f()
-    window.addEventListener('popstate', f)
-    return () => window.removeEventListener('popstate', f)
-  }, [])
-
-  const [page, setPage] = useState('Главная'),
+  const [page, setPage] = useState(initialPage),
     [section, setSection] = useState('Обзор'),
     [drawer, setDrawer] = useState(false)
-  const [authed, setAuthed] = useState<Record<string, boolean>>({})
   const [products, setProducts] = useState(initialProducts),
     [favorites, setFavorites] = useState<number[]>([]),
     [cart, setCart] = useState<Record<number, number>>({})
@@ -43,8 +29,7 @@ function useStoreValue() {
     [rating, setRating] = useState(false),
     [sort, setSort] = useState('Популярные')
   const [modal, setModal] = useState(''),
-    [notice, setNotice] = useState(''),
-    [name, setName] = useState('')
+    [notice, setNotice] = useState('')
   const [payments, setPayments] = useState([{ day: date(-14), sum: SUB_PRICE }]),
     [reminders, setReminders] = useState<string[]>([])
   const [activeShop, setActiveShop] = useState('Sound Lab'),
@@ -120,18 +105,13 @@ function useStoreValue() {
   const seller = stores[0]
 
   return {
-    path,
-    setPath,
     panel,
-    navigate,
     page,
     setPage,
     section,
     setSection,
     drawer,
     setDrawer,
-    authed,
-    setAuthed,
     products,
     setProducts,
     favorites,
@@ -170,8 +150,6 @@ function useStoreValue() {
     setModal,
     notice,
     setNotice,
-    name,
-    setName,
     payments,
     setPayments,
     reminders,
@@ -205,8 +183,8 @@ function useStoreValue() {
 
 const StoreContext = createContext<ReturnType<typeof useStoreValue> | null>(null)
 
-export function StoreProvider({ children }: { children: ReactNode }) {
-  return <StoreContext.Provider value={useStoreValue()}>{children}</StoreContext.Provider>
+export function StoreProvider({ children, path, initialPage }: { children: ReactNode; path: string; initialPage: string }) {
+  return <StoreContext.Provider value={useStoreValue(path, initialPage)}>{children}</StoreContext.Provider>
 }
 
 export function useStore() {

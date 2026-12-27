@@ -1,0 +1,59 @@
+'use client'
+
+import { apiErrorSchema, userSchema, type User } from '@bozor/shared'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+
+export class ApiRequestError extends Error {
+  constructor(
+    readonly status: number,
+    readonly code: string,
+    message: string,
+  ) {
+    super(message)
+  }
+}
+
+export async function api(path: string, body?: object): Promise<unknown> {
+  const response = await fetch(`/api/v1${path}`, {
+    method: body ? 'POST' : 'GET',
+    headers: body ? { 'Content-Type': 'application/json' } : undefined,
+    body: body ? JSON.stringify(body) : undefined,
+  }).catch(() => {
+    throw new ApiRequestError(0, 'NETWORK', 'Нет связи с сервером')
+  })
+  if (response.status === 204) return undefined
+  const json: unknown = await response.json().catch(() => null)
+  if (!response.ok) {
+    const failure = apiErrorSchema.safeParse(json)
+    const error = failure.success ? failure.data.error : { code: 'UNKNOWN', message: 'Сервер недоступен. Повторите позже' }
+    throw new ApiRequestError(response.status, error.code, error.message)
+  }
+  return (json as { data: unknown }).data
+}
+
+export const meKey = ['auth', 'me'] as const
+
+export function useMe() {
+  return useQuery<User | null>({
+    queryKey: meKey,
+    queryFn: async () => {
+      try {
+        return userSchema.parse(await api('/auth/me'))
+      } catch (error) {
+        if (error instanceof ApiRequestError && error.status === 401) return null
+        throw error
+      }
+    },
+  })
+}
+
+export function useLogout() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: () => api('/auth/logout', {}),
+    onSuccess: () => {
+      client.clear()
+      window.location.assign('/')
+    },
+  })
+}

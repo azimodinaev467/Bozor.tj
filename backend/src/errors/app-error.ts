@@ -30,3 +30,8 @@ export class NotFoundError extends AppError {
     super(404, 'NOT_FOUND', 'Не найдено')
   }
 }
+export class TooManyRequestsError extends AppError {
+  constructor(readonly retryAfter: number) {
+    super(429, 'TOO_MANY_REQUESTS', 'Слишком много попыток. Повторите позже', { retryAfter })
+  }
+}

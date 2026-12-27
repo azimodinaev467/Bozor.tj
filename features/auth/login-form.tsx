@@ -1,0 +1,52 @@
+'use client'
+
+import { loginSchema } from '@bozor/shared'
+import { zodResolver } from '@hookform/resolvers/zod'
+import { useMutation } from '@tanstack/react-query'
+import Link from 'next/link'
+import { useForm } from 'react-hook-form'
+import { primary } from '@/lib/styles'
+import { api } from './api'
+import { AuthCard, Field, FormError } from './auth-card'
+
+export function LoginForm({ next }: { next: string }) {
+  const { register, handleSubmit, formState } = useForm({ resolver: zodResolver(loginSchema), defaultValues: { phone: '', password: '' } })
+  const login = useMutation({
+    mutationFn: (values: { phone: string; password: string }) => api('/auth/login', values),
+    onSuccess: () => window.location.assign(next),
+  })
+  return (
+    <AuthCard title="Вход">
+      <form className="grid gap-4" noValidate onSubmit={handleSubmit((values) => login.mutate(values))}>
+        <Field
+          label="Телефон"
+          type="tel"
+          autoComplete="tel"
+          placeholder="+992"
+          error={formState.errors.phone?.message}
+          {...register('phone')}
+        />
+        <Field
+          label="Пароль"
+          type="password"
+          autoComplete="current-password"
+          error={formState.errors.password?.message}
+          {...register('password')}
+        />
+        <FormError error={login.error} />
+        <button className={primary} disabled={login.isPending || login.isSuccess}>
+          Войти
+        </button>
+      </form>
+      <Link href="/reset-password" className="text-sm font-semibold text-accent underline">
+        Забыли пароль?
+      </Link>
+      <p className="text-sm text-muted">
+        Нет аккаунта?{' '}
+        <Link href={`/register?next=${encodeURIComponent(next)}`} className="font-semibold text-accent underline">
+          Зарегистрироваться
+        </Link>
+      </p>
+    </AuthCard>
+  )
+}

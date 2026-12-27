@@ -2,7 +2,108 @@ openapi: 3.1.0
 info:
   title: Bozor.tj API
   version: 0.1.0
+# Все POST требуют заголовок Origin своего сайта, иначе 403.
 paths:
+  /api/v1/auth/sms:
+    post:
+      summary: Отправить код из SMS
+      requestBody:
+        {
+          required: true,
+          content:
+            {
+              application/json:
+                {
+                  schema:
+                    {
+                      type: object,
+                      required: [phone, purpose],
+                      properties: { phone: { type: string }, purpose: { type: string, enum: [register, reset_password] } },
+                    },
+                },
+            },
+        }
+      responses:
+        '200': { description: Ответ одинаковый, есть номер в базе или нет }
+        '429': { description: Слишком часто, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '502': { description: SMS не отправлено, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+  /api/v1/auth/register:
+    post:
+      summary: Регистрация покупателя, ставит cookie сессии
+      requestBody:
+        {
+          required: true,
+          content:
+            {
+              application/json:
+                {
+                  schema:
+                    {
+                      type: object,
+                      required: [name, phone, password, code],
+                      properties: { name: { type: string }, phone: { type: string }, password: { type: string }, code: { type: string } },
+                    },
+                },
+            },
+        }
+      responses:
+        '201': { content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/User' } } } } } }
+        '400': { description: Неверные данные или код, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+  /api/v1/auth/login:
+    post:
+      summary: Вход, ставит cookie сессии
+      requestBody:
+        {
+          required: true,
+          content:
+            {
+              application/json:
+                {
+                  schema:
+                    { type: object, required: [phone, password], properties: { phone: { type: string }, password: { type: string } } },
+                },
+            },
+        }
+      responses:
+        '200': { content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/User' } } } } } }
+        '401':
+          { description: Неверный телефон или пароль, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '403': { description: Аккаунт заблокирован, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '429': { description: Много попыток, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+  /api/v1/auth/logout:
+    post:
+      summary: Выход
+      responses:
+        '204': { description: Сессия удалена }
+  /api/v1/auth/reset-password:
+    post:
+      summary: Новый пароль по коду, все сессии закрываются
+      requestBody:
+        {
+          required: true,
+          content:
+            {
+              application/json:
+                {
+                  schema:
+                    {
+                      type: object,
+                      required: [phone, password, code],
+                      properties: { phone: { type: string }, password: { type: string }, code: { type: string } },
+                    },
+                },
+            },
+        }
+      responses:
+        '204': { description: Пароль изменён }
+        '400': { description: Неверный код, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+  /api/v1/auth/me:
+    get:
+      summary: Текущий пользователь
+      security: [{ session: [] }]
+      responses:
+        '200': { content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/User' } } } } } }
+        '401': { description: Не вошли, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
   /api/v1/health:
     get:
       summary: Состояние API, базы и Redis
@@ -11,7 +112,17 @@ paths:
         '503':
           { description: База или Redis недоступны, content: { application/json: { schema: { $ref: '#/components/schemas/Health' } } } }
 components:
+  securitySchemes:
+    session: { type: apiKey, in: cookie, name: sid, description: 'В production имя __Host-sid' }
   schemas:
+    User:
+      type: object
+      required: [id, name, phone, roles]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        phone: { type: string }
+        roles: { type: array, items: { type: string, enum: [buyer, seller, admin, support] } }
     Health:
       type: object
       required: [data]

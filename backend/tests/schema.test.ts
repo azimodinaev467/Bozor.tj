@@ -1,40 +1,17 @@
-import { execFileSync } from 'node:child_process'
-import { fileURLToPath } from 'node:url'
-import pg from 'pg'
+import type pg from 'pg'
 import { pino } from 'pino'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { createPool, withTransaction } from '../src/db/pool'
-
-// Отдельная база: тесты стирают и создают все таблицы.
-const base = process.env.DATABASE_URL
-if (!base) throw new Error('Нужен DATABASE_URL')
-const url = new URL(base)
-url.pathname = '/bozor_test'
-const testUrl = url.toString()
-const admin = new URL(base)
-admin.pathname = '/postgres'
-
-const backend = fileURLToPath(new URL('..', import.meta.url))
-const bin = fileURLToPath(new URL('../../node_modules/node-pg-migrate/bin/node-pg-migrate.js', import.meta.url))
-const migrate = (...args: string[]) =>
-  execFileSync(process.execPath, [bin, ...args, '-m', 'migrations'], {
-    cwd: backend,
-    env: { ...process.env, DATABASE_URL: testUrl },
-    stdio: 'pipe',
-  })
+import { createTestDatabase } from './helpers/database'
 
 let pool: pg.Pool
 
 beforeAll(async () => {
-  const client = new pg.Client({ connectionString: admin.toString() })
-  await client.connect()
-  await client.query('DROP DATABASE IF EXISTS bozor_test WITH (FORCE)')
-  await client.query('CREATE DATABASE bozor_test')
-  await client.end()
-  migrate('up')
-  migrate('down')
-  migrate('up')
-  pool = createPool(testUrl, pino({ level: 'silent' }))
+  const database = await createTestDatabase('bozor_test')
+  database.migrate('up')
+  database.migrate('down')
+  database.migrate('up')
+  pool = createPool(database.url, pino({ level: 'silent' }))
 })
 afterAll(async () => {
   await pool?.end()

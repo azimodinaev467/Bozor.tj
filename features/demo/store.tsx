@@ -6,10 +6,10 @@ import { date } from '@/lib/format'
 import { initialProducts, type Product } from '@/features/catalog/data'
 import { ordersSeed, storesSeed, reportsSeed, SUB_PRICE } from '@/features/demo/seed'
 
-function useStoreValue(path: string, initialPage: string) {
+function useStoreValue(path: string, initialPage: string, initialSection: string) {
   const panel = path.startsWith('/admin') ? 'Администратор' : path.startsWith('/seller') ? 'Продавец' : ''
   const [page, setPage] = useState(initialPage),
-    [section, setSection] = useState('Обзор'),
+    [section, setSection] = useState(initialSection),
     [drawer, setDrawer] = useState(false)
   const [products, setProducts] = useState(initialProducts),
     [favorites, setFavorites] = useState<number[]>([]),
@@ -102,7 +102,6 @@ function useStoreValue(path: string, initialPage: string) {
     setDraft('')
   }
   const admin = panel === 'Администратор'
-  const seller = stores[0]
 
   return {
     panel,
@@ -177,14 +176,14 @@ function useStoreValue(path: string, initialPage: string) {
     filtered,
     send,
     admin,
-    seller,
   }
 }
 
 const StoreContext = createContext<ReturnType<typeof useStoreValue> | null>(null)
 
-export function StoreProvider({ children, path, initialPage }: { children: ReactNode; path: string; initialPage: string }) {
-  return <StoreContext.Provider value={useStoreValue(path, initialPage)}>{children}</StoreContext.Provider>
+export function StoreProvider(props: { children: ReactNode; path: string; initialPage: string; initialSection: string }) {
+  const value = useStoreValue(props.path, props.initialPage, props.initialSection)
+  return <StoreContext.Provider value={value}>{props.children}</StoreContext.Provider>
 }
 
 export function useStore() {

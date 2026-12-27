@@ -47,6 +47,12 @@ export function LoginForm({ next }: { next: string }) {
           Зарегистрироваться
         </Link>
       </p>
+      <p className="text-sm text-muted">
+        У вас есть магазин?{' '}
+        <Link href="/register?next=%2Fprofile%2Fshop" className="font-semibold text-accent underline">
+          Открыть магазин
+        </Link>
+      </p>
     </AuthCard>
   )
 }

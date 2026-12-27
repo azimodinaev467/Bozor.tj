@@ -1,5 +1,6 @@
 'use client'
 
+import Link from 'next/link'
 import { Icon } from '@/components/icon'
 import { Logo } from '@/components/logo'
 import { wrap } from '@/lib/styles'
@@ -7,7 +8,7 @@ import { deskNav } from '@/features/demo/seed'
 import { useStore } from '@/features/demo/store'
 
 export function ShopHeader() {
-  const { page, favorites, setTab, query, setQuery, setSearch, setCategory, setNotice, setProfileTab, count, go, cat } = useStore()
+  const { page, favorites, setTab, query, setQuery, setSearch, setCategory, setProfileTab, count, go, cat } = useStore()
   return (
     <>
       <header
@@ -23,13 +24,13 @@ export function ShopHeader() {
             >
               Bozor<span className="text-[#f6e0c0]">.tj</span>
             </button>
-            <button
+            <Link
+              href="/profile/notifications"
               aria-label="Уведомления"
-              onClick={() => setNotice('Новых уведомлений нет')}
               className="grid size-11 cursor-pointer place-items-center rounded-full hover:bg-white/20"
             >
               <Icon name="bell" size={24} />
-            </button>
+            </Link>
           </div>
           <form
             role="search"

@@ -36,6 +36,7 @@ beforeAll(async () => {
     corsOrigin: ORIGIN,
     codeSecret: 'test-secret-test-secret-test-secret',
     production: false,
+    uploadDir: 'uploads-test',
     trustProxy: 'loopback',
     sms: {
       async send(message) {

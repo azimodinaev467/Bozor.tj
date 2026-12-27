@@ -8,17 +8,22 @@ import { useStore } from '@/features/demo/store'
 import { SharedModals } from '@/features/demo/shared-modals'
 import { useLogout } from '@/features/auth/api'
 import { PanelBody } from '@/features/panel/panel-body'
+import { AdminApplications } from '@/features/sellers/admin-applications'
+import { useShop } from '@/features/sellers/api'
+import { SellerHome } from '@/features/sellers/seller-home'
 
 export function Panel() {
-  const { panel, section, drawer, setDrawer, setActiveShop, panelGo, admin } = useStore()
+  const { panel, section, drawer, setDrawer, panelGo, admin } = useStore()
   const logout = useLogout()
+  const shop = useShop(!admin)
+  const shopName = shop.data?.name ?? ''
   return (
     <div className="min-h-screen bg-canvas text-ink">
       <header className="bg-[linear-gradient(135deg,#c48b58,#b08057_60%,#9e7b4f)] text-white">
         <div className={`${wrap} flex min-h-16 items-center justify-between gap-3 py-2`}>
           <Logo onClick={() => panelGo('Обзор')} />
           <div className="flex items-center gap-2">
-            <span className="hidden text-sm font-semibold sm:inline">{admin ? 'Администратор' : 'Продавец · Sound Lab'}</span>
+            <span className="hidden text-sm font-semibold sm:inline">{admin ? 'Администратор' : `Продавец · ${shopName}`}</span>
             <button
               onClick={() => window.location.assign('/')}
               className="min-h-11 cursor-pointer rounded-2xl bg-white/20 px-4 text-sm font-semibold hover:bg-white/30"
@@ -44,10 +49,7 @@ export function Panel() {
               <button
                 key={label}
                 aria-current={section === label ? 'page' : undefined}
-                onClick={() => {
-                  if (label === 'Чаты') setActiveShop('Sound Lab')
-                  panelGo(label)
-                }}
+                onClick={() => panelGo(label)}
                 className={`flex min-h-11 cursor-pointer items-center gap-3 rounded-2xl px-3 text-left text-sm font-semibold ${section === label ? 'bg-soft text-accent' : 'hover:bg-soft'}`}
               >
                 <Icon name={icon} size={19} />
@@ -58,11 +60,19 @@ export function Panel() {
         </aside>
         <div className="min-w-0">
           <div className="mb-5">
-            <p className="text-sm font-semibold text-accent">{admin ? 'Панель администратора' : 'Кабинет продавца · Sound Lab'}</p>
+            <p className="text-sm font-semibold text-accent">{admin ? 'Панель администратора' : `Кабинет продавца · ${shopName}`}</p>
             <h1 className="mt-1 text-3xl font-extrabold tracking-tight sm:text-4xl">{section}</h1>
           </div>
-          <p className="mb-4 text-sm text-muted">Демонстрационные данные: настоящие появятся на следующих этапах.</p>
-          <PanelBody />
+          {!admin ? (
+            <SellerHome shop={shop} section={section} />
+          ) : section === 'Заявки' ? (
+            <AdminApplications />
+          ) : (
+            <>
+              <p className="mb-4 text-sm text-muted">Демонстрационные данные: настоящие появятся на следующих этапах.</p>
+              <PanelBody />
+            </>
+          )}
         </div>
       </main>
       <SharedModals />

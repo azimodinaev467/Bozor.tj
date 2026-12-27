@@ -1,3 +1,4 @@
+import { resolve } from 'node:path'
 import { pino } from 'pino'
 import { createApp } from './app'
 import { loadEnv } from './config/env'
@@ -26,6 +27,7 @@ const app = createApp({
   codeSecret: env.CODE_SECRET,
   production: env.NODE_ENV === 'production',
   trustProxy: env.TRUST_PROXY,
+  uploadDir: resolve(env.UPLOAD_DIR),
 })
 const server = app.listen(env.PORT, (error) => {
   if (error) throw error

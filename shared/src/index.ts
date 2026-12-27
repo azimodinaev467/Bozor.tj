@@ -39,3 +39,83 @@ export const resetPasswordSchema = z.object({ phone: phoneInputSchema, password:
 
 export const userSchema = z.object({ id: z.string(), name: z.string(), phone: phoneSchema, roles: z.array(roleSchema) })
 export type User = z.infer<typeof userSchema>
+
+export const idSchema = z.string().regex(/^\d{1,18}$/)
+export const pageSchema = <T extends z.ZodType>(item: T) => z.object({ items: z.array(item), nextCursor: z.string().nullable() })
+
+export const categorySchema = z.object({ id: idSchema, name: z.string() })
+export type Category = z.infer<typeof categorySchema>
+
+export const LOGO_MAX_BYTES = 5 * 1024 * 1024
+const text = (min: number, max: number, empty: string) => z.string().trim().min(min, empty).max(max, `Не больше ${max} символов`)
+
+// Одна схема для формы на сайте и для проверки на сервере.
+export const applicationInputSchema = z
+  .object({
+    shopName: text(2, 60, 'Введите название'),
+    categoryId: z.string().regex(/^\d{1,18}$/, 'Выберите категорию'),
+    city: text(2, 60, 'Введите город'),
+    address: text(3, 200, 'Введите адрес'),
+    phone: phoneInputSchema,
+    description: text(10, 1000, 'Расскажите о магазине: хотя бы 10 символов'),
+    selfDelivery: z.boolean(),
+    deliveryPrice: z.string().trim().max(10),
+    deliveryAreas: z.string().trim().max(300, 'Не больше 300 символов'),
+    pickup: z.boolean(),
+    rulesAccepted: z.boolean().refine(Boolean, 'Нужно согласие с правилами'),
+  })
+  .superRefine((value, ctx) => {
+    if (!value.selfDelivery && !value.pickup) ctx.addIssue({ code: 'custom', path: ['pickup'], message: 'Выберите хотя бы один способ' })
+    if (!value.selfDelivery) return
+    if (!/^\d{1,6}([.,]\d{1,2})?$/.test(value.deliveryPrice))
+      ctx.addIssue({ code: 'custom', path: ['deliveryPrice'], message: 'Цена числом, например 20' })
+    if (!value.deliveryAreas) ctx.addIssue({ code: 'custom', path: ['deliveryAreas'], message: 'Укажите районы' })
+  })
+export type ApplicationInput = z.infer<typeof applicationInputSchema>
+
+export const deliverySchema = z.object({
+  self: z.object({ price: z.number(), areas: z.string() }).nullable(),
+  pickup: z.boolean(),
+})
+export type Delivery = z.infer<typeof deliverySchema>
+
+export const applicationStatusSchema = z.enum(['pending', 'approved', 'rejected'])
+export type ApplicationStatus = z.infer<typeof applicationStatusSchema>
+
+const shopFields = {
+  category: z.string(),
+  city: z.string(),
+  address: z.string(),
+  phone: phoneSchema,
+  description: z.string(),
+  logoUrl: z.string().nullable(),
+  delivery: deliverySchema,
+}
+
+export const applicationSchema = z.object({
+  id: idSchema,
+  status: applicationStatusSchema,
+  rejectReason: z.string().nullable(),
+  shopName: z.string(),
+  categoryId: idSchema,
+  createdAt: z.string(),
+  ...shopFields,
+})
+export type Application = z.infer<typeof applicationSchema>
+
+export const adminApplicationSchema = applicationSchema.extend({ applicant: z.object({ name: z.string(), phone: phoneSchema }) })
+export type AdminApplication = z.infer<typeof adminApplicationSchema>
+
+export const rejectSchema = z.object({ reason: text(3, 500, 'Напишите причину') })
+
+export const shopSchema = z.object({ name: z.string(), slug: z.string(), ...shopFields })
+export type Shop = z.infer<typeof shopSchema>
+
+export const notificationSchema = z.object({
+  id: idSchema,
+  type: z.enum(['application.approved', 'application.rejected']),
+  payload: z.object({ shopName: z.string(), reason: z.string().optional() }),
+  read: z.boolean(),
+  createdAt: z.string(),
+})
+export type Notification = z.infer<typeof notificationSchema>

@@ -111,6 +111,104 @@ paths:
         '200': { description: Всё доступно, content: { application/json: { schema: { $ref: '#/components/schemas/Health' } } } }
         '503':
           { description: База или Redis недоступны, content: { application/json: { schema: { $ref: '#/components/schemas/Health' } } } }
+  /api/v1/categories:
+    get:
+      summary: Категории
+      responses:
+        '200': { description: Список }
+  /api/v1/uploads/{file}:
+    get:
+      summary: Логотип (WebP)
+      parameters: [{ name: file, in: path, required: true, schema: { type: string } }]
+      responses:
+        '200': { description: Картинка }
+        '404': { description: Нет такого файла, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+  /api/v1/seller-applications:
+    post:
+      summary: Подать заявку продавца
+      security: [{ session: [] }]
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [data]
+              properties:
+                data:
+                  {
+                    type: string,
+                    description: 'JSON: shopName, categoryId, city, address, phone, description, selfDelivery, deliveryPrice, deliveryAreas, pickup, rulesAccepted',
+                  }
+                logo: { type: string, format: binary }
+      responses:
+        '201': { description: Заявка на проверке }
+        '409':
+          { description: Уже есть заявка или магазин, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '413': { description: Логотип больше 5 МБ, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '422': { description: Неверные поля или файл, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '429': { description: Много попыток, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+  /api/v1/seller-applications/mine:
+    get:
+      summary: Своя последняя заявка или null
+      security: [{ session: [] }]
+      responses:
+        '200': { description: Заявка }
+  /api/v1/seller/shop:
+    get:
+      summary: Свой магазин (роль seller)
+      security: [{ session: [] }]
+      responses:
+        '200': { description: Магазин }
+        '403': { description: Не продавец, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+  /api/v1/admin/applications:
+    get:
+      summary: Заявки по статусу (роль admin)
+      security: [{ session: [] }]
+      parameters:
+        [
+          { name: status, in: query, schema: { type: string, enum: [pending, approved, rejected] } },
+          { name: cursor, in: query, schema: { type: string } },
+        ]
+      responses:
+        '200': { description: items и nextCursor }
+        '403': { description: Не админ, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+  /api/v1/admin/applications/{id}/approve:
+    post:
+      summary: Одобрить заявку
+      security: [{ session: [] }]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      responses:
+        '204': { description: Магазин создан }
+        '404': { description: Нет заявки, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '409': { description: Уже рассмотрена, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+  /api/v1/admin/applications/{id}/reject:
+    post:
+      summary: Отклонить заявку с причиной
+      security: [{ session: [] }]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      requestBody:
+        {
+          required: true,
+          content: { application/json: { schema: { type: object, required: [reason], properties: { reason: { type: string } } } } },
+        }
+      responses:
+        '204': { description: Отклонена }
+        '409': { description: Уже рассмотрена, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '422': { description: Нет причины, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+  /api/v1/me/notifications:
+    get:
+      summary: Свои уведомления
+      security: [{ session: [] }]
+      parameters: [{ name: cursor, in: query, schema: { type: string } }]
+      responses:
+        '200': { description: items и nextCursor }
+  /api/v1/me/notifications/read:
+    post:
+      summary: Отметить все прочитанными
+      security: [{ session: [] }]
+      responses:
+        '204': { description: Готово }
 components:
   securitySchemes:
     session: { type: apiKey, in: cookie, name: sid, description: 'В production имя __Host-sid' }

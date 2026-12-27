@@ -4,7 +4,7 @@ import { ProductGrid } from '@/features/catalog/product-grid'
 import { ChatView } from '@/features/chat/chat-view'
 import { OrderTable } from '@/features/orders/order-table'
 import { useStore } from '@/features/demo/store'
-import { ProfileCard, RoleLinks } from '@/features/auth/profile-card'
+import { ProfileCard, RoleLinks, SellerPromo } from '@/features/auth/profile-card'
 
 export function ProfilePage() {
   const { products, favorites, orders, myOrders, profileTab, setProfileTab } = useStore()
@@ -13,6 +13,7 @@ export function ProfilePage() {
     <>
       <h1 className={`${pageTitle} mb-5`}>Профиль</h1>
       <ProfileCard />
+      <SellerPromo />
       <div className="mb-4 flex flex-wrap gap-2">
         {['Заказы', 'Избранное', 'Чаты'].map((t) => (
           <button

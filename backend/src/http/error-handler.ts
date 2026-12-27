@@ -1,5 +1,6 @@
 import type { ApiError } from '@bozor/shared'
 import type { ErrorRequestHandler, RequestHandler } from 'express'
+import { MulterError } from 'multer'
 import { ZodError } from 'zod'
 import { AppError, NotFoundError, TooManyRequestsError, ValidationError } from '../errors/app-error'
 
@@ -10,6 +11,10 @@ export const notFound: RequestHandler = () => {
 function toAppError(error: unknown): AppError {
   if (error instanceof AppError) return error
   if (error instanceof ZodError) return new ValidationError(error.issues.map(({ path, message }) => ({ path: path.join('.'), message })))
+  if (error instanceof MulterError)
+    return error.code === 'LIMIT_FILE_SIZE'
+      ? new AppError(413, 'TOO_LARGE', 'Логотип не больше 5 МБ')
+      : new AppError(400, 'BAD_REQUEST', 'Неверный запрос')
   // Ошибки разбора тела запроса от express.json()
   const status = typeof error === 'object' && error !== null && 'status' in error ? Number(error.status) : 500
   if (status === 400) return new AppError(400, 'BAD_REQUEST', 'Неверный запрос')

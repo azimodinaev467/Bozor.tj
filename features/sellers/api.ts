@@ -1,0 +1,57 @@
+'use client'
+
+import { adminApplicationSchema, applicationSchema, categorySchema, pageSchema, shopSchema, type ApplicationStatus } from '@bozor/shared'
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { z } from 'zod'
+import { api } from '@/features/auth/api'
+
+export const sellerKeys = {
+  mine: ['seller-application', 'mine'] as const,
+  shop: ['seller', 'shop'] as const,
+  categories: ['categories'] as const,
+  admin: ['admin', 'applications'] as const,
+}
+
+export const useCategories = () =>
+  useQuery({ queryKey: sellerKeys.categories, queryFn: async () => z.array(categorySchema).parse(await api('/categories')) })
+
+export const useMyApplication = () =>
+  useQuery({
+    queryKey: sellerKeys.mine,
+    queryFn: async () => applicationSchema.nullable().parse(await api('/seller-applications/mine')),
+  })
+
+export const useShop = (enabled: boolean) =>
+  useQuery({ queryKey: sellerKeys.shop, enabled, queryFn: async () => shopSchema.parse(await api('/seller/shop')) })
+
+export function useSubmitApplication() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: async ({ data, logo }: { data: object; logo?: File }) => {
+      const body = new FormData()
+      body.set('data', JSON.stringify(data))
+      if (logo) body.set('logo', logo)
+      return api('/seller-applications', body)
+    },
+    // И после ошибки тоже: заявка могла уже быть подана из другой вкладки.
+    onSettled: () => client.invalidateQueries({ queryKey: sellerKeys.mine }),
+  })
+}
+
+export const useAdminApplications = (status: ApplicationStatus) =>
+  useInfiniteQuery({
+    queryKey: [...sellerKeys.admin, status],
+    queryFn: async ({ pageParam }) =>
+      pageSchema(adminApplicationSchema).parse(await api(`/admin/applications?status=${status}${pageParam ? `&cursor=${pageParam}` : ''}`)),
+    initialPageParam: '',
+    getNextPageParam: (page) => page.nextCursor,
+  })
+
+export function useReview() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, reason }: { id: string; reason?: string }) =>
+      reason === undefined ? api(`/admin/applications/${id}/approve`, {}) : api(`/admin/applications/${id}/reject`, { reason }),
+    onSettled: () => client.invalidateQueries({ queryKey: sellerKeys.admin }),
+  })
+}

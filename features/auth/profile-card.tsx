@@ -38,9 +38,25 @@ export function ProfileCard() {
   )
 }
 
+export function SellerPromo() {
+  const me = useMe()
+  if (me.isPending || me.data?.roles.includes('seller')) return null
+  return (
+    <div className={`${surface} mb-5 flex flex-wrap items-center gap-3 p-4`}>
+      <p className="mr-auto min-w-48 flex-1 text-sm font-semibold">
+        У вас есть магазин? Продавайте товары и получайте деньги прямо с сайта
+      </p>
+      <Link href="/profile/shop" className={primary}>
+        Открыть магазин
+      </Link>
+    </div>
+  )
+}
+
 export function RoleLinks() {
   const roles = useMe().data?.roles ?? []
   const links = [
+    roles.length > 0 && { href: '/profile/notifications', label: 'Уведомления' },
     roles.includes('seller') && { href: '/seller', label: 'Кабинет продавца' },
     roles.includes('admin') && { href: '/admin', label: 'Админ-панель' },
   ].filter((link) => link !== false)

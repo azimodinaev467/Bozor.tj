@@ -1,0 +1,156 @@
+import type { AdminApplication, ApplicationStatus, Delivery, Shop } from '@bozor/shared'
+import type pg from 'pg'
+import { withTransaction } from '../../db/pool'
+import { logoUrl } from '../uploads/logo'
+import { addNotification } from '../notifications/notifications.repository'
+
+const PAGE = 20
+
+export interface NewApplication {
+  userId: string
+  shopName: string
+  categoryId: string
+  city: string
+  address: string
+  phone: string
+  description: string
+  logo: string | null
+  delivery: Delivery
+}
+
+interface ApplicationRow extends Omit<AdminApplication, 'createdAt' | 'logoUrl' | 'applicant'> {
+  createdAt: Date
+  logo: string | null
+  applicantName: string
+  applicantPhone: string
+}
+
+const SELECT = `
+  SELECT a.id, a.status, a.reject_reason AS "rejectReason", a.shop_name AS "shopName", a.category_id AS "categoryId",
+         c.name AS category, a.city, a.address, a.phone, a.description, a.logo, a.delivery, a.created_at AS "createdAt",
+         u.name AS "applicantName", u.phone AS "applicantPhone"
+  FROM seller_applications a
+  JOIN categories c ON c.id = a.category_id
+  JOIN users u ON u.id = a.user_id`
+
+const toApplication = ({ logo, createdAt, applicantName, applicantPhone, ...row }: ApplicationRow): AdminApplication => ({
+  ...row,
+  logoUrl: logoUrl(logo),
+  createdAt: createdAt.toISOString(),
+  applicant: { name: applicantName, phone: applicantPhone },
+})
+
+const LETTERS: Record<string, string> = Object.fromEntries(
+  [...'абвгдеёжзийклмнопрстуфхцчшщъыьэюяғӣқӯҳҷ'].map((letter, i) => [
+    letter,
+    'a b v g d e yo zh z i y k l m n o p r s t u f h ts ch sh sch _ y _ e yu ya g i q u h j'.split(' ')[i]?.replace('_', '') ?? '',
+  ]),
+)
+
+// Номер заявки в конце делает адрес уникальным даже при одинаковых названиях.
+export const shopSlug = (name: string, id: string) => {
+  const base = [...name.toLowerCase()]
+    .map((letter) => LETTERS[letter] ?? letter)
+    .join('')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+  return `${base || 'shop'}-${id}`
+}
+
+export function createSellersRepository(pool: pg.Pool) {
+  return {
+    async categoryExists(id: string): Promise<boolean> {
+      return (await pool.query('SELECT 1 FROM categories WHERE id = $1 AND active', [id])).rowCount === 1
+    },
+    async hasShop(userId: string): Promise<boolean> {
+      return (await pool.query('SELECT 1 FROM shops WHERE owner_id = $1', [userId])).rowCount === 1
+    },
+    // Вторую заявку «на проверке» не пропускает уникальный индекс в базе.
+    async create(a: NewApplication): Promise<string | undefined> {
+      const { rows } = await pool.query<{ id: string }>(
+        `INSERT INTO seller_applications
+           (user_id, shop_name, category_id, city, address, phone, description, logo, delivery, rules_accepted_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, now())
+         ON CONFLICT (user_id) WHERE status = 'pending' DO NOTHING RETURNING id`,
+        [a.userId, a.shopName, a.categoryId, a.city, a.address, a.phone, a.description, a.logo, a.delivery],
+      )
+      return rows[0]?.id
+    },
+    async latestOf(userId: string): Promise<AdminApplication | null> {
+      const { rows } = await pool.query<ApplicationRow>(`${SELECT} WHERE a.user_id = $1 ORDER BY a.id DESC LIMIT 1`, [userId])
+      return rows[0] ? toApplication(rows[0]) : null
+    },
+    async list(status: ApplicationStatus, cursor?: string) {
+      const { rows } = await pool.query<ApplicationRow>(
+        `${SELECT} WHERE a.status = $1 AND ($2::bigint IS NULL OR a.id < $2) ORDER BY a.id DESC LIMIT $3`,
+        [status, cursor ?? null, PAGE + 1],
+      )
+      const items = rows.slice(0, PAGE).map(toApplication)
+      return { items, nextCursor: rows.length > PAGE ? (items.at(-1)?.id ?? null) : null }
+    },
+
+    // Блокировка строки: из двух одновременных решений проходит одно.
+    review(id: string, adminId: string, rejectReason: string | null): Promise<'done' | 'missing' | 'reviewed'> {
+      return withTransaction(pool, async (client) => {
+        const { rows } = await client.query<{ userId: string; shopName: string; status: ApplicationStatus; delivery: Delivery }>(
+          `SELECT user_id AS "userId", shop_name AS "shopName", status, delivery
+           FROM seller_applications WHERE id = $1 FOR UPDATE`,
+          [id],
+        )
+        const application = rows[0]
+        if (!application) return 'missing'
+        if (application.status !== 'pending') return 'reviewed'
+        const status = rejectReason === null ? 'approved' : 'rejected'
+        await client.query(
+          'UPDATE seller_applications SET status = $2, reject_reason = $3, reviewed_by = $4, reviewed_at = now() WHERE id = $1',
+          [id, status, rejectReason, adminId],
+        )
+        if (status === 'approved') {
+          const shop = await client.query<{ id: string }>(
+            `INSERT INTO shops (owner_id, name, slug, category_id, city, address, phone, description, logo)
+             SELECT user_id, shop_name, $2, category_id, city, address, phone, description, logo
+             FROM seller_applications WHERE id = $1 RETURNING id`,
+            [id, shopSlug(application.shopName, id)],
+          )
+          const shopId = shop.rows[0]?.id
+          const { self, pickup } = application.delivery
+          if (self)
+            await client.query("INSERT INTO delivery_options (shop_id, type, price, areas) VALUES ($1, 'delivery', $2, $3)", [
+              shopId,
+              self.price,
+              self.areas,
+            ])
+          if (pickup) await client.query("INSERT INTO delivery_options (shop_id, type) VALUES ($1, 'pickup')", [shopId])
+          await client.query("INSERT INTO user_roles (user_id, role) VALUES ($1, 'seller') ON CONFLICT DO NOTHING", [application.userId])
+        }
+        await addNotification(client, application.userId, `application.${status}`, {
+          shopName: application.shopName,
+          ...(rejectReason === null ? {} : { reason: rejectReason }),
+        })
+        await client.query(
+          "INSERT INTO audit_log (actor_id, action, entity, entity_id, details) VALUES ($1, $2, 'seller_application', $3, $4)",
+          [adminId, `application.${status}`, id, rejectReason === null ? {} : { reason: rejectReason }],
+        )
+        return 'done'
+      })
+    },
+
+    // Только свой магазин: поиск по владельцу из сессии.
+    async shopOf(userId: string): Promise<Shop | null> {
+      const { rows } = await pool.query<Omit<Shop, 'logoUrl' | 'delivery'> & { logo: string | null; delivery: Delivery }>(
+        `SELECT s.name, s.slug, c.name AS category, s.city, s.address, s.phone, s.description, s.logo,
+                json_build_object(
+                  'self', (SELECT json_build_object('price', price, 'areas', areas) FROM delivery_options
+                           WHERE shop_id = s.id AND type = 'delivery'),
+                  'pickup', EXISTS (SELECT 1 FROM delivery_options WHERE shop_id = s.id AND type = 'pickup')
+                ) AS delivery
+         FROM shops s JOIN categories c ON c.id = s.category_id WHERE s.owner_id = $1`,
+        [userId],
+      )
+      if (!rows[0]) return null
+      const { logo, ...shop } = rows[0]
+      return { ...shop, logoUrl: logoUrl(logo) }
+    },
+  }
+}
+export type SellersRepository = ReturnType<typeof createSellersRepository>

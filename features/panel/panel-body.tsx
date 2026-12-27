@@ -4,45 +4,22 @@ import { Icon } from '@/components/icon'
 import { Chart } from '@/components/chart'
 import { DataList } from '@/components/data-list'
 import { money, date } from '@/lib/format'
-import { primary, secondary, surface } from '@/lib/styles'
-import { ChatView } from '@/features/chat/chat-view'
+import { secondary, surface } from '@/lib/styles'
 import { OrderTable } from '@/features/orders/order-table'
 import { SUB_PRICE } from '@/features/demo/seed'
 import { useStore } from '@/features/demo/store'
 
 export function PanelBody() {
-  const {
-    section,
-    products,
-    setProducts,
-    orders,
-    stores,
-    setStores,
-    reports,
-    setReports,
-    setModal,
-    setNotice,
-    payments,
-    reminders,
-    setReminders,
-    admin,
-    seller,
-  } = useStore()
-  const sales = orders.filter((o) => (admin || o.shop === 'Sound Lab') && o.status !== 'Отменён')
+  const { section, products, setProducts, orders, stores, setStores, reports, setReports, setNotice, payments, reminders, setReminders } =
+    useStore()
+  const sales = orders.filter((o) => o.status !== 'Отменён')
   const subIncome = stores.filter((s) => !s.late && !s.blocked).length * SUB_PRICE + payments.reduce((n, p) => n + p.sum, 0)
-  const metrics: [string, string | number, string][] = admin
-    ? [
-        ['Продавцы', stores.filter((s) => !s.blocked).length, 'box'],
-        ['Покупатели', new Set(orders.map((o) => o.who)).size, 'user'],
-        ['Заказы', sales.length, 'bag'],
-        ['Доход от подписок', money(subIncome), 'card'],
-      ]
-    : [
-        ['Продажи', sales.filter((o) => o.status === 'Доставлен').length, 'box'],
-        ['Выручка', money(sales.filter((o) => o.status === 'Доставлен').reduce((n, o) => n + o.sum, 0)), 'chart'],
-        ['Активные заказы', sales.filter((o) => o.status !== 'Доставлен').length, 'bag'],
-        ['Товары', products.filter((p) => p.shop === 'Sound Lab').length, 'grid'],
-      ]
+  const metrics: [string, string | number, string][] = [
+    ['Продавцы', stores.filter((s) => !s.blocked).length, 'box'],
+    ['Покупатели', new Set(orders.map((o) => o.who)).size, 'user'],
+    ['Заказы', sales.length, 'bag'],
+    ['Доход от подписок', money(subIncome), 'card'],
+  ]
   const adminChart = [310, 450, 380, 520, 410, 490, 460 + payments.filter((p) => p.day === date()).reduce((n, p) => n + p.sum, 0)]
 
   if (section === 'Обзор' || section === 'Статистика')
@@ -59,80 +36,40 @@ export function PanelBody() {
             </div>
           ))}
         </div>
-        <Chart
-          values={
-            admin
-              ? adminChart
-              : Array.from({ length: 7 }, (_, i) =>
-                  sales.filter((o) => o.day === date(i - 6) && o.status === 'Доставлен').reduce((n, o) => n + o.sum, 0),
-                )
-          }
-        />
-        {!admin && <OrderTable list={sales} />}
+        <Chart values={adminChart} />
       </div>
     )
-  if (section === 'Товары' || section === 'Модерация')
+  if (section === 'Модерация')
     return (
       <div className="space-y-4">
-        {!admin && (
-          <button className={primary} onClick={() => setModal('product')}>
-            <Icon name="plus" size={18} />
-            Добавить товар
-          </button>
-        )}
         <DataList
-          headers={['Товар', 'Магазин', 'Цена', 'Статус', ...(admin ? ['Действия'] : [])]}
-          rows={products
-            .filter((p) => admin || p.shop === 'Sound Lab')
-            .map((p) => [
-              p.name,
-              p.shop,
-              money(p.price),
-              p.status || 'Опубликован',
-              ...(admin
-                ? [
-                    <div className="flex flex-col gap-1">
-                      <button
-                        className={secondary}
-                        disabled={(p.status || 'Опубликован') === 'Опубликован'}
-                        onClick={() => setProducts((prev) => prev.map((x) => (x.id === p.id ? { ...x, status: 'Опубликован' } : x)))}
-                      >
-                        Одобрить
-                      </button>
-                      <button
-                        className={secondary}
-                        disabled={p.status === 'Отклонён'}
-                        onClick={() => setProducts((prev) => prev.map((x) => (x.id === p.id ? { ...x, status: 'Отклонён' } : x)))}
-                      >
-                        Отклонить
-                      </button>
-                    </div>,
-                  ]
-                : []),
-            ])}
+          headers={['Товар', 'Магазин', 'Цена', 'Статус', 'Действия']}
+          rows={products.map((p) => [
+            p.name,
+            p.shop,
+            money(p.price),
+            p.status || 'Опубликован',
+            <div className="flex flex-col gap-1">
+              <button
+                className={secondary}
+                disabled={(p.status || 'Опубликован') === 'Опубликован'}
+                onClick={() => setProducts((prev) => prev.map((x) => (x.id === p.id ? { ...x, status: 'Опубликован' } : x)))}
+              >
+                Одобрить
+              </button>
+              <button
+                className={secondary}
+                disabled={p.status === 'Отклонён'}
+                onClick={() => setProducts((prev) => prev.map((x) => (x.id === p.id ? { ...x, status: 'Отклонён' } : x)))}
+              >
+                Отклонить
+              </button>
+            </div>,
+          ])}
         />
       </div>
     )
-  if (section === 'Заказы') return <OrderTable list={orders.filter((o) => admin || o.shop === 'Sound Lab')} editable={!admin} />
-  if (section === 'Чаты') return <ChatView asSeller={true} />
-  if (section === 'Подписка')
-    return (
-      <div className="space-y-5">
-        <div className={`${surface} flex flex-wrap items-center justify-between gap-4 p-5`}>
-          <div>
-            <h3 className="text-lg font-bold">Тариф «Бизнес»</h3>
-            <p className="mt-1 text-muted">
-              Оплачена до {seller.due} · {money(SUB_PRICE)} в месяц
-            </p>
-          </div>
-          <button className={primary} onClick={() => setModal('renew')}>
-            Продлить
-          </button>
-        </div>
-        <h3 className="text-lg font-bold">История платежей</h3>
-        <DataList headers={['Дата', 'Сумма', 'Статус']} rows={payments.map((p) => [p.day, money(p.sum), 'Оплачен'])} />
-      </div>
-    )
+  if (section === 'Заказы') return <OrderTable list={orders} />
   if (section === 'Продавцы' || section === 'Подписки') {
     const subs = section === 'Подписки'
     return (

@@ -42,6 +42,7 @@ export const panelNav: Record<string, string[][]> = {
   ],
   Администратор: [
     ['Обзор', 'home'],
+    ['Заявки', 'shield'],
     ['Продавцы', 'box'],
     ['Покупатели', 'user'],
     ['Подписки', 'card'],

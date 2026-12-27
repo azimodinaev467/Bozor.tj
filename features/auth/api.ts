@@ -14,10 +14,12 @@ export class ApiRequestError extends Error {
 }
 
 export async function api(path: string, body?: object): Promise<unknown> {
+  // FormData уходит как есть: браузер сам ставит границы multipart.
+  const isJson = body !== undefined && !(body instanceof FormData)
   const response = await fetch(`/api/v1${path}`, {
     method: body ? 'POST' : 'GET',
-    headers: body ? { 'Content-Type': 'application/json' } : undefined,
-    body: body ? JSON.stringify(body) : undefined,
+    headers: isJson ? { 'Content-Type': 'application/json' } : undefined,
+    body: body instanceof FormData ? body : body ? JSON.stringify(body) : undefined,
   }).catch(() => {
     throw new ApiRequestError(0, 'NETWORK', 'Нет связи с сервером')
   })

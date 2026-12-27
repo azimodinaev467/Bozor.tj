@@ -14,6 +14,7 @@ const envSchema = z
     OSONSMS_TOKEN: optional,
     OSONSMS_SENDER: optional,
     TRUST_PROXY: optional,
+    UPLOAD_DIR: optional.transform((value) => value ?? 'uploads'),
   })
   .superRefine((env, ctx) => {
     const sms = [env.OSONSMS_LOGIN, env.OSONSMS_TOKEN, env.OSONSMS_SENDER]

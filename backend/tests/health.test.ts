@@ -19,6 +19,7 @@ const appWith = (health: HealthRepository) =>
     sms: { send: async () => ({ msgId: null }) },
     codeSecret: 'x'.repeat(32),
     production: false,
+    uploadDir: 'uploads-test',
     corsOrigin: 'http://localhost:3000',
     logger: pino({ level: 'silent' }),
     health,

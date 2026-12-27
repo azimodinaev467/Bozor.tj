@@ -17,6 +17,13 @@ import { createSessions } from './modules/auth/sessions'
 import { createHealthRepository, type HealthRepository } from './modules/health/health.repository'
 import { healthRoutes } from './modules/health/health.routes'
 import type { SmsSender } from './modules/sms/sms.sender'
+import { categoryRoutes } from './modules/catalog/categories.routes'
+import { createNotificationsRepository } from './modules/notifications/notifications.repository'
+import { notificationRoutes } from './modules/notifications/notifications.routes'
+import { createSellersRepository } from './modules/sellers/sellers.repository'
+import { adminApplicationRoutes, applicationRoutes, sellerRoutes } from './modules/sellers/sellers.routes'
+import { createSellersService } from './modules/sellers/sellers.service'
+import { createLogoStorage, uploadRoutes } from './modules/uploads/logo'
 
 export interface AppDeps {
   pool: pg.Pool
@@ -26,6 +33,7 @@ export interface AppDeps {
   corsOrigin: string
   codeSecret: string
   production: boolean
+  uploadDir: string
   trustProxy?: string
   health?: HealthRepository
 }
@@ -34,13 +42,16 @@ export function createApp(deps: AppDeps) {
   const { pool, redis, logger } = deps
   const repository = createAuthRepository(pool)
   const sessions = createSessions(redis)
+  const limiter = createRateLimiter(redis)
+  const sellers = createSellersRepository(pool)
+  const sellersService = createSellersService({ repository: sellers, logos: createLogoStorage(deps.uploadDir), limiter })
   const service = createAuthService({
     repository,
     sessions,
     logger,
     sms: deps.sms,
     codeSecret: deps.codeSecret,
-    limiter: createRateLimiter(redis),
+    limiter,
   })
   const cookieName = deps.production ? '__Host-sid' : 'sid'
   const auth = requireAuth({ repository, sessions, cookieName })
@@ -70,8 +81,15 @@ export function createApp(deps: AppDeps) {
   app.use('/api/v1/auth', authRoutes({ service, sessions, auth, cookieName, secureCookie: deps.production }))
 
   // Всё под этими путями закрыто по роли, в том числе маршруты будущих этапов.
-  app.use('/api/v1/seller', auth, requireRole('seller'), Router())
-  app.use('/api/v1/admin', auth, requireRole('admin'), Router())
+  app.use('/api/v1/seller', auth, requireRole('seller'), sellerRoutes(sellers))
+  const admin = Router()
+  admin.use('/applications', adminApplicationRoutes(sellersService, sellers))
+  app.use('/api/v1/admin', auth, requireRole('admin'), admin)
+
+  app.use('/api/v1/categories', categoryRoutes(pool))
+  app.use('/api/v1/uploads', uploadRoutes(deps.uploadDir))
+  app.use('/api/v1/seller-applications', auth, applicationRoutes(sellersService, sellers))
+  app.use('/api/v1/me/notifications', auth, notificationRoutes(createNotificationsRepository(pool)))
 
   app.use(notFound)
   app.use(errorHandler)

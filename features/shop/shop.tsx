@@ -19,7 +19,9 @@ export function Shop() {
   const pageTitle = 'text-3xl font-extrabold tracking-tight sm:text-4xl'
   return (
     <div className="min-h-screen bg-canvas text-ink">
-      <a href="#content" className="sr-only focus:not-sr-only">К содержанию</a>
+      <a href="#content" className="sr-only focus:not-sr-only">
+        К содержанию
+      </a>
       <ShopHeader />
 
       <main id="content" className={`${wrap} pt-5 pb-20 ${page === 'Главная' ? 'lg:pt-8' : 'sm:pt-8'} lg:pb-14`}>
@@ -28,12 +30,19 @@ export function Shop() {
         {page === 'Избранное' && <FavoritesPage />}
         {page === 'Товар' && <ProductPage />}
         {page === 'Корзина' && <CartPage />}
-        {page === 'Чаты' && <><h1 className={`${pageTitle} mb-5`}>Чаты</h1>{<ChatView asSeller={false} />}</>}
+        {page === 'Чаты' && (
+          <>
+            <h1 className={`${pageTitle} mb-5`}>Чаты</h1>
+            {<ChatView asSeller={false} />}
+          </>
+        )}
         {page === 'Профиль' && <ProfilePage />}
       </main>
 
       <BottomNav />
-      <footer className="hidden border-t border-line py-6 text-center text-sm text-muted lg:block">© Bozor.tj · Маркетплейс Таджикистана</footer>
+      <footer className="hidden border-t border-line py-6 text-center text-sm text-muted lg:block">
+        © Bozor.tj · Маркетплейс Таджикистана
+      </footer>
 
       <ShopModals />
       <SharedModals />

@@ -1,0 +1,40 @@
+openapi: 3.1.0
+info:
+  title: Bozor.tj API
+  version: 0.1.0
+paths:
+  /api/v1/health:
+    get:
+      summary: Состояние API, базы и Redis
+      responses:
+        '200': { description: Всё доступно, content: { application/json: { schema: { $ref: '#/components/schemas/Health' } } } }
+        '503':
+          { description: База или Redis недоступны, content: { application/json: { schema: { $ref: '#/components/schemas/Health' } } } }
+components:
+  schemas:
+    Health:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: object
+          required: [status, checks]
+          properties:
+            status: { type: string, enum: [ok, degraded] }
+            checks:
+              type: object
+              required: [database, redis]
+              properties:
+                database: { type: string, enum: [up, down] }
+                redis: { type: string, enum: [up, down] }
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code: { type: string }
+            message: { type: string }
+            details: {}

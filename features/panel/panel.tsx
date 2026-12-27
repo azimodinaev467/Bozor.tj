@@ -14,11 +14,55 @@ export function Panel() {
   if (!authed[panel]) return <PanelLogin />
   return (
     <div className="min-h-screen bg-canvas text-ink">
-      <header className="bg-[linear-gradient(135deg,#c48b58,#b08057_60%,#9e7b4f)] text-white"><div className={`${wrap} flex min-h-16 items-center justify-between gap-3 py-2`}><Logo onClick={() => panelGo('Обзор')} /><div className="flex items-center gap-2"><span className="hidden text-sm font-semibold sm:inline">{admin ? 'Администратор' : 'Продавец · Sound Lab'}</span><button onClick={() => navigate('/')} className="min-h-11 cursor-pointer rounded-2xl bg-white/20 px-4 text-sm font-semibold hover:bg-white/30">На сайт</button><button onClick={() => setAuthed((a) => ({ ...a, [panel]: false }))} className="min-h-11 cursor-pointer rounded-2xl bg-white/20 px-4 text-sm font-semibold hover:bg-white/30">Выйти</button></div></div></header>
+      <header className="bg-[linear-gradient(135deg,#c48b58,#b08057_60%,#9e7b4f)] text-white">
+        <div className={`${wrap} flex min-h-16 items-center justify-between gap-3 py-2`}>
+          <Logo onClick={() => panelGo('Обзор')} />
+          <div className="flex items-center gap-2">
+            <span className="hidden text-sm font-semibold sm:inline">{admin ? 'Администратор' : 'Продавец · Sound Lab'}</span>
+            <button
+              onClick={() => navigate('/')}
+              className="min-h-11 cursor-pointer rounded-2xl bg-white/20 px-4 text-sm font-semibold hover:bg-white/30"
+            >
+              На сайт
+            </button>
+            <button
+              onClick={() => setAuthed((a) => ({ ...a, [panel]: false }))}
+              className="min-h-11 cursor-pointer rounded-2xl bg-white/20 px-4 text-sm font-semibold hover:bg-white/30"
+            >
+              Выйти
+            </button>
+          </div>
+        </div>
+      </header>
       <main className={`${wrap} grid gap-5 py-6 lg:grid-cols-[230px_minmax(0,1fr)] lg:py-9`}>
-        <aside className={`${surface} h-fit p-2 lg:p-3`}><button className={`${secondary} w-full justify-start lg:hidden`} aria-expanded={drawer} onClick={() => setDrawer(!drawer)}><Icon name="menu" /> Меню панели</button>
-          <nav aria-label="Разделы панели" className={`${drawer ? 'grid' : 'hidden'} gap-1 pt-2 lg:grid lg:pt-0`}>{panelNav[panel].map(([label, icon]) => <button key={label} aria-current={section === label ? 'page' : undefined} onClick={() => { if (label === 'Чаты') setActiveShop('Sound Lab'); panelGo(label) }} className={`flex min-h-11 cursor-pointer items-center gap-3 rounded-2xl px-3 text-left text-sm font-semibold ${section === label ? 'bg-soft text-accent' : 'hover:bg-soft'}`}><Icon name={icon} size={19} />{label}</button>)}</nav></aside>
-        <div className="min-w-0"><div className="mb-5"><p className="text-sm font-semibold text-accent">{admin ? 'Панель администратора' : 'Кабинет продавца · Sound Lab'}</p><h1 className="mt-1 text-3xl font-extrabold tracking-tight sm:text-4xl">{section}</h1></div><PanelBody /></div>
+        <aside className={`${surface} h-fit p-2 lg:p-3`}>
+          <button className={`${secondary} w-full justify-start lg:hidden`} aria-expanded={drawer} onClick={() => setDrawer(!drawer)}>
+            <Icon name="menu" /> Меню панели
+          </button>
+          <nav aria-label="Разделы панели" className={`${drawer ? 'grid' : 'hidden'} gap-1 pt-2 lg:grid lg:pt-0`}>
+            {panelNav[panel].map(([label, icon]) => (
+              <button
+                key={label}
+                aria-current={section === label ? 'page' : undefined}
+                onClick={() => {
+                  if (label === 'Чаты') setActiveShop('Sound Lab')
+                  panelGo(label)
+                }}
+                className={`flex min-h-11 cursor-pointer items-center gap-3 rounded-2xl px-3 text-left text-sm font-semibold ${section === label ? 'bg-soft text-accent' : 'hover:bg-soft'}`}
+              >
+                <Icon name={icon} size={19} />
+                {label}
+              </button>
+            ))}
+          </nav>
+        </aside>
+        <div className="min-w-0">
+          <div className="mb-5">
+            <p className="text-sm font-semibold text-accent">{admin ? 'Панель администратора' : 'Кабинет продавца · Sound Lab'}</p>
+            <h1 className="mt-1 text-3xl font-extrabold tracking-tight sm:text-4xl">{section}</h1>
+          </div>
+          <PanelBody />
+        </div>
       </main>
       <SharedModals />
     </div>

@@ -1,0 +1,10 @@
+node_modules
+.next
+.next-verify
+dist
+.figma
+AGENTS.md
+CLAUDE.md
+package-lock.json
+next-env.d.ts
+backend/migrations

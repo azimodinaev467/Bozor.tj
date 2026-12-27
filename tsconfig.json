@@ -2,28 +2,20 @@
   "compilerOptions": {
     "target": "ES2022",
     "useDefineForClassFields": true,
-    "lib": [
-      "ES2022",
-      "DOM",
-      "DOM.Iterable"
-    ],
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
     "module": "ESNext",
     "skipLibCheck": true,
     "moduleResolution": "bundler",
     "baseUrl": ".",
     "paths": {
-      "@/*": [
-        "./*"
-      ]
+      "@/*": ["./*"]
     },
     "allowImportingTsExtensions": true,
     "resolveJsonModule": true,
     "isolatedModules": true,
     "noEmit": true,
     "jsx": "preserve",
-    "types": [
-      "node"
-    ],
+    "types": ["node"],
     "strict": true,
     "noFallthroughCasesInSwitch": true,
     "allowJs": true,
@@ -37,10 +29,6 @@
     "noUnusedLocals": true,
     "noUnusedParameters": true
   },
-  "include": ["next-env.d.ts", "app", "components", "features", "lib", ".next/types/**/*.ts"],
-  "exclude": [
-    "node_modules",
-    "backend",
-    "shared"
-  ]
+  "include": [".next/types/**/*.ts", "app", "components", "features", "lib", "next-env.d.ts"],
+  "exclude": ["node_modules", "backend", "shared"]
 }

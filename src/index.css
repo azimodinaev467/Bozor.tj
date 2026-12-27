@@ -1,0 +1,49 @@
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap');
+@import 'tailwindcss';
+
+@theme inline {
+  --font-sans: Inter, system-ui, sans-serif;
+  --color-canvas: #fbf5ec;
+  --color-surface: #fffaf3;
+  --color-line: #eadbc8;
+  --color-ink: #3b2415;
+  --color-muted: #7a6350;
+  --color-accent: #7d5230;
+  --color-price: #9a5a1c;
+  --color-soft: #f6e6d0;
+  --color-danger: #a92032;
+  --color-brand: #9e7b4f;
+  --color-brand-dark: #85653c;
+  --color-caramel: #c48b58;
+  --color-tan: #b08057;
+}
+
+@layer base {
+  html {
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+  body {
+    background: #fbf5ec;
+    color: #3b2415;
+    font-family: Inter, system-ui, sans-serif;
+  }
+  :where(a, button, input, select, textarea, summary, [role='button'], [role='tab']):focus-visible {
+    outline: 2px solid #7d5230;
+    outline-offset: 2px;
+  }
+  button:disabled {
+    cursor: not-allowed;
+    opacity: 0.55;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      scroll-behavior: auto !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "description": "Русскоязычный маркетплейс для покупателей, продавцов и администраторов: поиск и покупка товаров, управление заказами, магазинами и подписками в одном месте.",
+  "robots": {
+    "index": false
+  },
+  "accessibility": {
+    "addBypassLinks": false,
+    "ignoreReducedMotion": false
+  }
+}

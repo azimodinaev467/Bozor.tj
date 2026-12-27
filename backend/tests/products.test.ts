@@ -1,7 +1,7 @@
 import { mkdtemp, readdir, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { productListSchema, productSchema, sellerProductSchema, type Role } from '@bozor/shared'
+import { productListSchema, productSchema, sellerProductSchema, sitemapSchema, type Role } from '@bozor/shared'
 import { Redis } from 'ioredis'
 import type pg from 'pg'
 import { pino } from 'pino'
@@ -217,5 +217,34 @@ describe('чужой товар менять нельзя', () => {
     expect((await send('post', `/admin/shops/${shopId}/subscription`, seller)).status).toBe(403)
     expect((await send('delete', `/admin/shops/${shopId}/subscription`, buyer)).status).toBe(403)
     expect((await subscribe('999')).status).toBe(404)
+  })
+})
+
+describe('поисковики и ссылки', () => {
+  it('в sitemap только видимые товары и магазины; скрытый и удалённый исчезают и дают 404', async () => {
+    const map = async () => sitemapSchema.parse((await get('/sitemap')).body.data)
+    const id = (await publish(seller)).body.data.id as string
+    expect((await map()).products.map((p) => p.id)).toEqual([id])
+    expect((await map()).shops.map((s) => s.slug).sort()).toEqual(['sosedi', 'vkusnyi-dom'])
+
+    await send('delete', `/admin/shops/${shopId}/subscription`, admin)
+    expect(await map()).toEqual({ products: [], shops: [{ slug: 'sosedi' }] })
+    expect((await get(`/products/${id}`)).status).toBe(404)
+
+    await subscribe(shopId)
+    await send('delete', `/seller/products/${id}`, seller)
+    expect((await map()).products).toEqual([])
+    expect((await get(`/products/${id}`)).status).toBe(404)
+  })
+
+  it('фото для предпросмотра ссылки отдаётся в JPEG', async () => {
+    const id = (await publish(seller)).body.data.id as string
+    const product = productSchema.parse((await get(`/products/${id}`)).body.data)
+    const name = product.photos[0]?.split('/').pop()?.replace('.webp', '')
+    const jpeg = await get(`/uploads/og/${name}.jpg`)
+    expect(jpeg.status).toBe(200)
+    expect(jpeg.headers['content-type']).toBe('image/jpeg')
+    expect((await get('/uploads/og/00000000-0000-0000-0000-000000000000.jpg')).status).toBe(404)
+    expect((await get('/uploads/og/..%2F..%2F.env.jpg')).status).toBe(404)
   })
 })

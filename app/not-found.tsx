@@ -1,7 +1,10 @@
+import { privateMeta } from '@/lib/seo'
 import Link from 'next/link'
 import { primary, surface } from '@/lib/styles'
 
 // Своя страница 404: стандартная страница Next.js белая.
+export const metadata = privateMeta('Страница не найдена', 'Такой страницы на Bozor.tj нет.')
+
 export default function NotFound() {
   return (
     <main className="grid min-h-screen place-items-center bg-canvas p-4 text-ink">

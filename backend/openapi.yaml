@@ -209,6 +209,18 @@ paths:
       security: [{ session: [] }]
       responses:
         '204': { description: Готово }
+  /api/v1/sitemap:
+    get:
+      summary: Видимые товары и магазины для sitemap.xml
+      responses:
+        '200': { description: products, shops }
+  /api/v1/uploads/og/{name}.jpg:
+    get:
+      summary: Фото в JPEG для предпросмотра ссылок
+      parameters: [{ name: name, in: path, required: true, schema: { type: string } }]
+      responses:
+        '200': { description: Картинка }
+        '404': { description: Нет такого файла }
   /api/v1/products:
     get:
       summary: Видимые товары (category, shop, q, tab, min, max, sort, page)

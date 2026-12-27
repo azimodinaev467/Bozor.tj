@@ -48,6 +48,12 @@ npm run check     # типы, ESLint, Prettier, тесты (запускаетс
 npm run admin:create -w backend   # спросит телефон, имя и пароль
 ```
 
+## Поиск и ссылки (SEO)
+
+- Адрес сайта задаёт переменная `SITE_URL` (в `.env.local`: `SITE_URL=https://ваш-домен`). Задайте её **до сборки** (`npm run build`). Из неё строятся canonical, Open Graph и sitemap. Без неё там будет `http://localhost:3000`, поэтому на настоящем сервере она обязательна.
+- `/sitemap.xml` и `/robots.txt` создаются сами. Адрес товара — название латиницей и номер: `/product/plov-prazdnichnyy-12`.
+- После запуска добавьте сайт в Google Search Console и Яндекс Вебмастер и отправьте им sitemap.
+
 ## Папки
 
 - `app/`, `features/`, `components/`, `lib/`: сайт

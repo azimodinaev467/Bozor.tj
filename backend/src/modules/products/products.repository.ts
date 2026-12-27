@@ -139,6 +139,18 @@ export function createProductsRepository(pool: pg.Pool) {
       return { items: rows.map(toCard), total, page: query.page, pages: Math.ceil(total / PAGE_SIZE) }
     },
 
+    // Только то, что видит покупатель. 50 000 адресов — предел одного файла sitemap.
+    async sitemap() {
+      const products = await pool.query<{ id: string; title: string; updatedAt: Date }>(
+        `SELECT p.id, p.title, p.updated_at AS "updatedAt" ${FROM} WHERE ${VISIBLE} ORDER BY p.id DESC LIMIT 45000`,
+      )
+      const shops = await pool.query<{ slug: string }>(
+        `SELECT s.slug FROM shops s JOIN users u ON u.id = s.owner_id
+         WHERE s.status = 'active' AND u.blocked_at IS NULL AND ${subscriptionUntil('s.id')} IS NOT NULL ORDER BY s.id DESC LIMIT 4000`,
+      )
+      return { products: products.rows.map((row) => ({ ...row, updatedAt: row.updatedAt.toISOString() })), shops: shops.rows }
+    },
+
     async find(id: string): Promise<Product | null> {
       const { rows } = await pool.query<
         CardRow & {

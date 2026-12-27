@@ -220,3 +220,62 @@ export const adminShopSchema = z.object({
   subscriptionUntil: z.string().nullable(),
 })
 export type AdminShop = z.infer<typeof adminShopSchema>
+
+const LETTERS: Record<string, string> = {
+  а: 'a',
+  б: 'b',
+  в: 'v',
+  г: 'g',
+  д: 'd',
+  е: 'e',
+  ё: 'yo',
+  ж: 'zh',
+  з: 'z',
+  и: 'i',
+  й: 'y',
+  к: 'k',
+  л: 'l',
+  м: 'm',
+  н: 'n',
+  о: 'o',
+  п: 'p',
+  р: 'r',
+  с: 's',
+  т: 't',
+  у: 'u',
+  ф: 'f',
+  х: 'h',
+  ц: 'ts',
+  ч: 'ch',
+  ш: 'sh',
+  щ: 'sch',
+  ъ: '',
+  ы: 'y',
+  ь: '',
+  э: 'e',
+  ю: 'yu',
+  я: 'ya',
+  ғ: 'g',
+  ӣ: 'i',
+  қ: 'q',
+  ӯ: 'u',
+  ҳ: 'h',
+  ҷ: 'j',
+}
+
+export const slugify = (text: string) =>
+  [...text.toLowerCase()]
+    .map((letter) => LETTERS[letter] ?? letter)
+    .join('')
+    .replace(/[^a-z0-9]+/g, '-')
+    .slice(0, 60)
+    .replace(/^-+|-+$/g, '')
+
+// «/product/plov-prazdnichnyi-12»: название для людей, номер в конце — для базы.
+export const productPath = (id: string, title: string) => `/product/${[slugify(title), id].filter(Boolean).join('-')}`
+export const productIdFromSlug = (slug: string) => /(?:^|-)(\d{1,18})$/.exec(slug)?.[1]
+
+export const sitemapSchema = z.object({
+  products: z.array(z.object({ id: idSchema, title: z.string(), updatedAt: z.string() })),
+  shops: z.array(z.object({ slug: z.string() })),
+})

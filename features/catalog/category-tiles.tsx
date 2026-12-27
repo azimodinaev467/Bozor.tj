@@ -1,4 +1,5 @@
 import type { PublicCategory } from '@bozor/shared'
+import Image from 'next/image'
 import Link from 'next/link'
 
 export function CategoryTiles({ categories }: { categories: PublicCategory[] }) {
@@ -7,9 +8,12 @@ export function CategoryTiles({ categories }: { categories: PublicCategory[] }) 
       {categories.map((category) => (
         <Link key={category.id} href={`/category/${category.slug}`} className="group min-w-0 text-center">
           <span className="block aspect-square overflow-hidden rounded-2xl border border-line shadow-[0_8px_20px_-12px_rgba(125,82,48,.5)] sm:rounded-[28px]">
-            <img
+            <Image
               src={category.image}
-              alt=""
+              alt={category.name}
+              width={480}
+              height={480}
+              sizes="(max-width: 767px) 30vw, (max-width: 1279px) 18vw, 240px"
               className="h-full w-full object-cover motion-safe:transition-transform motion-safe:group-hover:scale-105"
             />
           </span>

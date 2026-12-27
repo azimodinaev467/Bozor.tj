@@ -3,6 +3,7 @@ import {
   productSchema,
   publicCategorySchema,
   publicShopSchema,
+  sitemapSchema,
   type ProductQuery,
   type PublicCategory,
 } from '@bozor/shared'
@@ -27,6 +28,8 @@ export async function getProducts(query: Partial<ProductQuery>) {
   const list = await load(`/products?${params}`, productListSchema)
   return list ?? { items: [], total: 0, page: 1, pages: 0 }
 }
+
+export const getSitemap = async () => (await load('/sitemap', sitemapSchema)) ?? { products: [], shops: [] }
 
 export const getProduct = cache((id: string) => load(`/products/${encodeURIComponent(id)}`, productSchema))
 export const getShop = cache((slug: string) => load(`/shops/${encodeURIComponent(slug)}`, publicShopSchema))

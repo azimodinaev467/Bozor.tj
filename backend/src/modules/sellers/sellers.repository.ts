@@ -1,4 +1,4 @@
-import type { AdminApplication, AdminShop, ApplicationStatus, Delivery, SellerShop } from '@bozor/shared'
+import { slugify, type AdminApplication, type AdminShop, type ApplicationStatus, type Delivery, type SellerShop } from '@bozor/shared'
 import type pg from 'pg'
 import { withTransaction } from '../../db/pool'
 import { logoUrl } from '../uploads/images'
@@ -40,22 +40,7 @@ const toApplication = ({ logo, createdAt, applicantName, applicantPhone, ...row 
   applicant: { name: applicantName, phone: applicantPhone },
 })
 
-const LETTERS: Record<string, string> = Object.fromEntries(
-  [...'абвгдеёжзийклмнопрстуфхцчшщъыьэюяғӣқӯҳҷ'].map((letter, i) => [
-    letter,
-    'a b v g d e yo zh z i y k l m n o p r s t u f h ts ch sh sch _ y _ e yu ya g i q u h j'.split(' ')[i]?.replace('_', '') ?? '',
-  ]),
-)
-
-// Номер заявки в конце делает адрес уникальным даже при одинаковых названиях.
-export const shopSlug = (name: string, id: string) => {
-  const base = [...name.toLowerCase()]
-    .map((letter) => LETTERS[letter] ?? letter)
-    .join('')
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-  return `${base || 'shop'}-${id}`
-}
+export const shopSlug = (name: string, id: string) => `${slugify(name) || 'shop'}-${id}`
 
 const MANUAL_PLAN = 'Вручную (проверка)'
 

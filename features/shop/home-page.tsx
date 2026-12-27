@@ -14,12 +14,19 @@ const more = 'flex min-h-11 items-center gap-2 text-sm font-semibold text-price'
 export function HomePage({ categories, products, tab }: { categories: PublicCategory[]; products: ProductCard[]; tab: ProductTab }) {
   return (
     <>
+      <h1 className="sr-only">Bozor.tj — маркетплейс Таджикистана</h1>
       <section aria-label="Акция" className="relative isolate hidden overflow-hidden rounded-[28px] bg-tan text-white lg:block">
-        <img src="/bazar/banner1.webp" alt="" className="absolute inset-0 -z-10 h-full w-full object-cover object-[80%_50%]" />
+        <img
+          src="/bazar/banner1.webp"
+          alt=""
+          loading="lazy"
+          fetchPriority="high"
+          className="absolute inset-0 -z-10 h-full w-full object-cover object-[80%_50%]"
+        />
         <div className="flex min-h-[220px] flex-col items-start justify-center px-6 py-7 sm:min-h-[320px] sm:px-12 lg:min-h-[380px] lg:px-16">
-          <h1 className="max-w-[10ch] text-[clamp(2rem,5vw,4.2rem)] leading-[1.02] font-extrabold tracking-[-0.03em] drop-shadow-sm sm:max-w-[14ch]">
+          <p className="max-w-[10ch] text-[clamp(2rem,5vw,4.2rem)] leading-[1.02] font-extrabold tracking-[-0.03em] drop-shadow-sm sm:max-w-[14ch]">
             Больше возможностей
-          </h1>
+          </p>
           <p className="mt-2 text-base font-medium sm:mt-4 sm:text-xl">Покупай с комфортом</p>
           <Link
             href="/catalog"
@@ -40,7 +47,12 @@ export function HomePage({ categories, products, tab }: { categories: PublicCate
         <CategoryTiles categories={categories} />
       </section>
       <section aria-label="Выгодные покупки" className="relative isolate mt-8 overflow-hidden rounded-[28px] bg-[#f0c9a0] sm:mt-10">
-        <img src="/bazar/banner2.webp" alt="" className="absolute inset-0 -z-10 h-full w-full object-cover object-[85%_50%]" />
+        <img
+          src="/bazar/banner2.webp"
+          alt=""
+          loading="lazy"
+          className="absolute inset-0 -z-10 h-full w-full object-cover object-[85%_50%]"
+        />
         <div className="flex min-h-[190px] flex-col items-start justify-center px-6 py-6 sm:min-h-[240px] sm:px-12">
           <span className="inline-flex items-center gap-1.5 rounded-full bg-brand px-3 py-1.5 text-sm font-bold text-white">
             <Icon name="flame" size={15} />

@@ -35,7 +35,7 @@ export function SellerProducts({ subscribed }: { subscribed: boolean }) {
       {!products.length && <Empty>Пока нет товаров</Empty>}
       {products.map((p) => (
         <article key={p.id} className={`${surface} flex flex-wrap items-center gap-3 p-4`}>
-          {p.photos[0] && <img src={p.photos[0]} alt="" loading="lazy" className="size-16 rounded-2xl object-cover" />}
+          {p.photos[0] && <img src={p.photos[0]} alt={p.title} loading="lazy" className="size-16 rounded-2xl object-cover" />}
           <div className="mr-auto min-w-40 flex-1 text-sm break-words">
             <strong>{p.title}</strong>
             <p className="text-muted">

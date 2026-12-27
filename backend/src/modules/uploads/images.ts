@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { mkdir, rm, writeFile } from 'node:fs/promises'
+import { mkdir, rm, writeFile, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { LOGO_MAX_BYTES, PHOTOS_MAX } from '@bozor/shared'
 import { Router } from 'express'
@@ -48,6 +48,18 @@ export type ImageStorage = ReturnType<typeof createImageStorage>
 
 export function uploadRoutes(directory: string): Router {
   const router = Router()
+  // Копия в JPEG для предпросмотра ссылок в мессенджерах.
+  router.get('/og/:name.jpg', async (req, res) => {
+    const file = `${req.params.name}.webp`
+    if (!FILE_NAME.test(file)) throw new NotFoundError()
+    // Через память: по пути sharp держит файл открытым, и его не удалить.
+    const jpeg = await readFile(join(directory, file))
+      .then((bytes) => sharp(bytes).jpeg({ quality: 82 }).toBuffer())
+      .catch(() => {
+        throw new NotFoundError()
+      })
+    res.set('Cache-Control', 'public, max-age=86400').type('jpeg').send(jpeg)
+  })
   router.get('/:file', (req, res, next) => {
     const { file } = req.params
     if (!FILE_NAME.test(file)) throw new NotFoundError()

@@ -1,15 +1,22 @@
 import type { Metadata } from 'next'
+import { Inter } from 'next/font/google'
 import { QueryProvider } from '@/features/providers/query-provider'
+import { SITE_URL } from '@/lib/seo'
 import './globals.css'
 
+// Шрифт лежит на нашем сервере и не задерживает показ страницы.
+const inter = Inter({ subsets: ['latin', 'cyrillic', 'cyrillic-ext'], variable: '--font-inter' })
+
 export const metadata: Metadata = {
-  title: 'Bozor.tj - Маркетплейс Таджикистана',
-  description: 'Маркетплейс Таджикистана',
+  metadataBase: new URL(SITE_URL),
+  title: { default: 'Bozor.tj — маркетплейс Таджикистана', template: '%s — Bozor.tj' },
+  description: 'Товары и услуги от магазинов Таджикистана: продукты, одежда, техника, еда, цветы и другое.',
+  icons: { icon: '/favicon.png' },
 }
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="ru">
+    <html lang="ru" className={inter.variable}>
       <body>
         <QueryProvider>{children}</QueryProvider>
       </body>

@@ -1,6 +1,6 @@
 'use client'
 
-import type { ProductCard as Card } from '@bozor/shared'
+import { productPath, type ProductCard as Card } from '@bozor/shared'
 import Image from 'next/image'
 import Link from 'next/link'
 import { Icon } from '@/components/icon'
@@ -10,10 +10,11 @@ import { surface } from '@/lib/styles'
 
 export function ProductCard({ p }: { p: Card }) {
   const act = useBuyerAction()
+  const href = productPath(p.id, p.title)
   return (
     <article className={`${surface} min-w-0 overflow-hidden`}>
       <div className="relative aspect-[1.1] overflow-hidden bg-soft">
-        <Link href={`/product/${p.id}`} aria-label={`Открыть: ${p.title}`} className="block h-full w-full">
+        <Link href={href} aria-label={`Открыть: ${p.title}`} className="block h-full w-full">
           {p.image && (
             <Image
               src={p.image}
@@ -42,7 +43,7 @@ export function ProductCard({ p }: { p: Card }) {
           <strong className="text-lg font-extrabold text-price sm:text-xl">{money(p.price)}</strong>
           {p.oldPrice !== null && <del className="text-sm text-muted">{money(p.oldPrice)}</del>}
         </div>
-        <Link href={`/product/${p.id}`} className="mt-1 block min-h-11 text-sm font-semibold break-words hover:text-accent">
+        <Link href={href} className="mt-1 block min-h-11 text-sm font-semibold break-words hover:text-accent">
           {p.title}
         </Link>
         <div className="mt-1 flex items-center justify-between gap-1">

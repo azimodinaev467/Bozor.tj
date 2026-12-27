@@ -13,7 +13,9 @@ export function ShopDetails({ shop }: { shop: Omit<Shop, 'name' | 'slug'> & { na
   return (
     <div className="grid gap-3">
       <div className="flex items-center gap-3">
-        {shop.logoUrl && <img src={shop.logoUrl} alt="" className="size-16 rounded-2xl border border-line object-cover" />}
+        {shop.logoUrl && (
+          <img src={shop.logoUrl} alt={`Логотип магазина «${shop.name}»`} className="size-16 rounded-2xl border border-line object-cover" />
+        )}
         <strong className="min-w-0 text-lg break-words">{shop.name}</strong>
       </div>
       <dl className="grid gap-2 text-sm">

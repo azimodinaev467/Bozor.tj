@@ -50,11 +50,11 @@ export function ShopHeader({ query = '' }: { query?: string }) {
           {home && (
             <>
               <div className="mt-3 justify-self-start drop-shadow-[0_2px_6px_rgba(59,36,21,.45)]">
-                <h1 className="text-[26px] leading-[1.15] font-bold">
+                <p className="text-[26px] leading-[1.15] font-bold">
                   Больше
                   <br />
                   возможностей
-                </h1>
+                </p>
                 <p className="mt-2 text-[13px] font-medium">Покупай с комфортом</p>
                 <Link
                   href="/catalog"

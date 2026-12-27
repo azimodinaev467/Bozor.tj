@@ -1,7 +1,5 @@
-import type { Metadata } from 'next'
+import { pageMeta } from '@/lib/seo'
 import Link from 'next/link'
-
-export const metadata: Metadata = { title: 'Правила для продавцов — Bozor.tj' }
 
 const rules = [
   'Магазин открывается только после проверки заявки администратором.',
@@ -12,6 +10,12 @@ const rules = [
   'Комиссию и цену подписки назначает площадка.',
   'Администратор может скрыть объявление или заблокировать продавца за нарушения.',
 ]
+
+export const metadata = pageMeta({
+  title: 'Правила для продавцов',
+  description: 'Как открыть магазин на Bozor.tj, публиковать объявления и получать деньги за продажи.',
+  path: '/rules',
+})
 
 export default function Page() {
   return (

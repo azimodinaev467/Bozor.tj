@@ -23,6 +23,9 @@ function readForm(req: Request) {
 // Открыто всем.
 export function catalogRoutes(repository: ProductsRepository): Router {
   const router = Router()
+  router.get('/sitemap', async (_req, res) => {
+    res.json({ data: await repository.sitemap() })
+  })
   router.get('/products', async (req, res) => {
     res.json({ data: await repository.list(productQuerySchema.parse(req.query)) })
   })

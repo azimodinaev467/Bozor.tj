@@ -42,7 +42,7 @@ export function ProductView({ product }: { product: Product }) {
                   onClick={() => setPhoto(i)}
                   className={`relative size-16 cursor-pointer overflow-hidden rounded-2xl border-2 ${photo === i ? 'border-accent' : 'border-line'}`}
                 >
-                  <Image src={src} alt="" fill sizes="64px" className="object-cover" />
+                  <Image src={src} alt={`${product.title}, фото ${i + 1}`} fill sizes="64px" className="object-cover" />
                 </button>
               ))}
             </div>

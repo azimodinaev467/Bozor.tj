@@ -1,8 +1,7 @@
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap');
 @import 'tailwindcss';
 
 @theme inline {
-  --font-sans: Inter, system-ui, sans-serif;
+  --font-sans: var(--font-inter), system-ui, sans-serif;
   --color-canvas: #fbf5ec;
   --color-surface: #fbf5ec;
   --color-line: #eadbc8;
@@ -26,7 +25,7 @@
   body {
     background: #fbf5ec;
     color: #3b2415;
-    font-family: Inter, system-ui, sans-serif;
+    font-family: var(--font-inter), system-ui, sans-serif;
   }
   :where(a, button, input, select, textarea, summary, [role='button'], [role='tab']):focus-visible {
     outline: 2px solid #7d5230;

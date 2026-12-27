@@ -13,7 +13,7 @@
     "baseUrl": ".",
     "paths": {
       "@/*": [
-        "./app/*"
+        "./*"
       ]
     },
     "allowImportingTsExtensions": true,
@@ -33,14 +33,21 @@
       {
         "name": "next"
       }
-    ]
+    ],
+    "noUnusedLocals": true,
+    "noUnusedParameters": true
   },
   "include": [
-    "app",
-    "next.config.js",
     ".next/types/**/*.ts"
+    "app",
+    "components",
+    "features",
+    "lib",
+    "next-env.d.ts",
   ],
   "exclude": [
-    "node_modules"
+    "node_modules",
+    "backend",
+    "shared"
   ]
 }

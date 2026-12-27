@@ -262,8 +262,8 @@ export default function Page() {
   return (
     <div className="min-h-screen bg-canvas text-ink">
       <a href="#content" className="sr-only focus:not-sr-only">К содержанию</a>
-      <header className={`relative isolate overflow-hidden rounded-b-[28px] bg-[#c48b58] text-white lg:hidden ${page === 'Главная' ? 'h-[300px]' : ''}`}>
-        <img src="/bazar/banner1-waves.webp" alt="" className="absolute inset-0 -z-10 h-full w-full object-cover" />
+      <header className={`relative isolate overflow-hidden rounded-b-[28px] bg-gradient-to-b from-[#c48b58] to-[#b08057] text-white lg:hidden ${page === 'Главная' ? 'h-[300px]' : ''}`}>
+        <svg className="absolute inset-0 -z-10 h-full w-full" viewBox="0 0 400 300" preserveAspectRatio="xMidYMid slice" xmlns="http://www.w3.org/2000/svg"><defs><linearGradient id="g1" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stopColor="#d4a574"/><stop offset="100%" stopColor="#b89968"/></linearGradient></defs><path fill="url(#g1)" d="M0,80 Q100,40 200,80 T400,80 L400,120 Q300,160 200,140 T0,120 Z"/><path fill="#c48b58" opacity="0.6" d="M0,140 Q100,100 200,140 T400,140 L400,180 Q300,220 200,200 T0,180 Z"/><path fill="#b08057" opacity="0.4" d="M0,200 Q100,160 200,200 T400,200 L400,300 L0,300 Z"/></svg>
         <div className={`grid gap-3 px-4 pt-4 ${page === 'Главная' ? '' : 'pb-5'}`}>
           <div className="flex items-center justify-between"><button aria-label="Bozor.tj — главная" onClick={() => go('Главная')} className="min-h-11 cursor-pointer text-[22px] leading-none font-extrabold tracking-[-0.04em]">Bozor<span className="text-[#f6e0c0]">.tj</span></button><button aria-label="Уведомления" onClick={() => setNotice('Новых уведомлений нет')} className="grid size-11 cursor-pointer place-items-center rounded-full hover:bg-white/20"><Icon name="bell" size={24} /></button></div>
           <form role="search" onSubmit={(e) => { e.preventDefault(); setSearch(query.trim()); setCategory(''); setTab(''); go('Каталог') }} className="flex h-11 items-center gap-2 rounded-full bg-[#fbeedc] pr-4 pl-1 text-ink"><button aria-label="Найти" className="grid size-11 shrink-0 cursor-pointer place-items-center text-accent"><Icon name="search" size={20} /></button><input aria-label="Поиск товаров" className="h-full min-w-0 flex-1 bg-transparent text-sm placeholder:text-muted" placeholder="Найти товар..." value={query} onChange={(e) => setQuery(e.target.value)} /></form>
@@ -274,7 +274,7 @@ export default function Page() {
                 <p className="mt-2 text-[13px] font-medium">Покупай с комфортом</p>
                 <button onClick={() => cat()} aria-label="Перейти в каталог" className="mt-3 grid size-9 cursor-pointer place-items-center rounded-full bg-[#fbeedc] text-accent"><Icon name="arrow" size={18} /></button>
               </div>
-              <img src="/bazar/bag-banner.webp" alt="" className="pointer-events-none absolute right-4 bottom-4 h-[140px] w-auto drop-shadow-[0_10px_10px_rgba(59,36,21,.35)]" />
+              <img src="https://images.unsplash.com/photo-1584622181563-430f63602d4b?w=200&h=240&fit=crop" alt="shopping bag" className="pointer-events-none absolute right-4 bottom-4 h-[140px] w-auto drop-shadow-[0_10px_10px_rgba(59,36,21,.35)] rounded-2xl" />
             </>
           )}
         </div>

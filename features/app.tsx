@@ -13,11 +13,14 @@ interface AppProps {
   initialPath?: string
   initialPage?: string
   initialSection?: string
+  initialProduct?: number
+  initialCategory?: string
+  initialSearch?: string
 }
 
-export function App({ initialPath = '/', initialPage = 'Главная', initialSection = 'Обзор' }: AppProps) {
+export function App({ initialPath = '/', initialPage = 'Главная', initialSection = 'Обзор', ...restore }: AppProps) {
   return (
-    <StoreProvider path={initialPath} initialPage={initialPage} initialSection={initialSection}>
+    <StoreProvider path={initialPath} initialPage={initialPage} initialSection={initialSection} {...restore}>
       <Screen />
     </StoreProvider>
   )

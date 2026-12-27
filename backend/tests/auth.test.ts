@@ -264,6 +264,24 @@ describe('закрытые разделы API', () => {
   })
 })
 
+describe('корзина, избранное, заказы и чаты', () => {
+  const paths = ['/cart', '/cart/items', '/me/favorites', '/me/favorites/1', '/checkout', '/orders', '/conversations/1/messages']
+
+  it('гость и поддельный cookie получают 401', async () => {
+    for (const path of paths) {
+      for (const cookie of ['', 'sid=fake']) {
+        expect((await request(app).get(`/api/v1${path}`).set('Cookie', cookie)).status, path).toBe(401)
+        const write = await request(app).post(`/api/v1${path}`).set('Origin', ORIGIN).set('Cookie', cookie)
+        expect(write.status, path).toBe(401)
+      }
+    }
+  })
+
+  it('каталог открыт гостю', async () => {
+    expect((await request(app).get('/api/v1/categories')).status).toBe(200)
+  })
+})
+
 describe('сессии', () => {
   it('срок списка сессий продлевается вместе с сессией', async () => {
     const sessions = createSessions(redis)

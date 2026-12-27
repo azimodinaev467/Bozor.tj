@@ -7,7 +7,7 @@ import { Photo } from '@/features/catalog/photo'
 import { useStore } from '@/features/demo/store'
 
 export function ProductPage() {
-  const { favorites, zoom, setZoom, setActiveShop, setMessages, current, go, add, love } = useStore()
+  const { favorites, zoom, setZoom, setActiveShop, setMessages, current, go, add, love, requireLogin, here } = useStore()
   return (
     <>
       <button className={`${secondary} mb-5`} onClick={() => go('Каталог')}>
@@ -43,16 +43,16 @@ export function ProductPage() {
           <div className="flex flex-wrap gap-2">
             <button
               className={primary}
-              onClick={() => {
-                add(current.id)
-                go('Корзина')
+              onClick={async () => {
+                if (await add(current.id)) await go('Корзина')
               }}
             >
               Купить
             </button>
             <button
               className={secondary}
-              onClick={() => {
+              onClick={async () => {
+                if (!(await requireLogin(here()))) return
                 setActiveShop(current.shop)
                 setMessages((prev) => ({ ...prev, [current.shop]: prev[current.shop] || [] }))
                 go('Чаты')

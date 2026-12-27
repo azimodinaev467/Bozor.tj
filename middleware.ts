@@ -13,4 +13,6 @@ export function middleware(request: NextRequest) {
   return NextResponse.next({ request: { headers: forwarded } })
 }
 
-export const config = { matcher: ['/profile/:path*', '/seller/:path*', '/admin/:path*'] }
+export const config = {
+  matcher: ['/profile/:path*', '/cart/:path*', '/favorites/:path*', '/chats/:path*', '/seller/:path*', '/admin/:path*'],
+}

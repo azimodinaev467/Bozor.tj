@@ -35,19 +35,19 @@ export async function api(path: string, body?: object): Promise<unknown> {
 
 export const meKey = ['auth', 'me'] as const
 
-export function useMe() {
-  return useQuery<User | null>({
-    queryKey: meKey,
-    queryFn: async () => {
-      try {
-        return userSchema.parse(await api('/auth/me'))
-      } catch (error) {
-        if (error instanceof ApiRequestError && error.status === 401) return null
-        throw error
-      }
-    },
-  })
+export const meQuery = {
+  queryKey: meKey,
+  queryFn: async (): Promise<User | null> => {
+    try {
+      return userSchema.parse(await api('/auth/me'))
+    } catch (error) {
+      if (error instanceof ApiRequestError && error.status === 401) return null
+      throw error
+    }
+  },
 }
+
+export const useMe = () => useQuery(meQuery)
 
 export function useLogout() {
   const client = useQueryClient()

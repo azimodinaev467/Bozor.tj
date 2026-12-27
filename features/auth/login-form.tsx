@@ -9,7 +9,7 @@ import { primary } from '@/lib/styles'
 import { api } from './api'
 import { AuthCard, Field, FormError } from './auth-card'
 
-export function LoginForm({ next }: { next: string }) {
+export function LoginForm({ next, required }: { next: string; required: boolean }) {
   const { register, handleSubmit, formState } = useForm({ resolver: zodResolver(loginSchema), defaultValues: { phone: '', password: '' } })
   const login = useMutation({
     mutationFn: (values: { phone: string; password: string }) => api('/auth/login', values),
@@ -17,6 +17,11 @@ export function LoginForm({ next }: { next: string }) {
   })
   return (
     <AuthCard title="Вход">
+      {required && (
+        <p role="status" className="rounded-2xl bg-soft px-4 py-3 text-sm font-semibold text-accent">
+          Войдите, чтобы продолжить
+        </p>
+      )}
       <form className="grid gap-4" noValidate onSubmit={handleSubmit((values) => login.mutate(values))}>
         <Field
           label="Телефон"

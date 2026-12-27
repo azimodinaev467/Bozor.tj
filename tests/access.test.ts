@@ -14,7 +14,14 @@ vi.mock('next/headers', () => ({ headers: async () => new Headers({ 'x-pathname'
 type GuardElement = ReactElement<{ role?: Role; children: ReactNode }>
 
 const pages = import.meta.glob<{ default: () => GuardElement }>('../app/**/page.tsx')
-const CLOSED: Record<string, Role | undefined> = { admin: 'admin', seller: 'seller', profile: undefined }
+const CLOSED: Record<string, Role | undefined> = {
+  admin: 'admin',
+  seller: 'seller',
+  profile: undefined,
+  cart: undefined,
+  favorites: undefined,
+  chats: undefined,
+}
 
 // «../app/(protected)/admin/[[...section]]/page.tsx» → «admin»
 const section = (file: string) => file.split('/').find((part, i) => i > 1 && !part.startsWith('(')) ?? ''
@@ -57,11 +64,14 @@ describe('закрытые страницы', () => {
 })
 
 describe('middleware', () => {
-  it.each(['/admin', '/admin/payments', '/seller', '/seller/orders', '/profile'])('гость на %s уходит на вход', (path) => {
-    const response = middleware(new NextRequest(`http://localhost:3000${path}`))
-    expect(response.status).toBe(307)
-    expect(response.headers.get('location')).toBe(`http://localhost:3000/login?next=${encodeURIComponent(path)}`)
-  })
+  it.each(['/admin', '/admin/payments', '/seller', '/seller/orders', '/profile', '/cart', '/favorites', '/chats'])(
+    'гость на %s уходит на вход',
+    (path) => {
+      const response = middleware(new NextRequest(`http://localhost:3000${path}`))
+      expect(response.status).toBe(307)
+      expect(response.headers.get('location')).toBe(`http://localhost:3000/login?next=${encodeURIComponent(path)}`)
+    },
+  )
 
   it('стоит на всех закрытых разделах', () => {
     expect(config.matcher).toEqual(expect.arrayContaining(Object.keys(CLOSED).map((name) => `/${name}/:path*`)))

@@ -1,12 +1,27 @@
 'use client'
 
+import { useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState, createContext, useContext } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import { date } from '@/lib/format'
+import { meQuery } from '@/features/auth/api'
 import { initialProducts, type Product } from '@/features/catalog/data'
 import { ordersSeed, storesSeed, reportsSeed, SUB_PRICE } from '@/features/demo/seed'
 
-function useStoreValue(path: string, initialPage: string, initialSection: string) {
+// Эти разделы открываются только после входа. У каждого есть своя закрытая страница.
+const CLOSED_PAGES: Record<string, string> = { Корзина: '/cart', Избранное: '/favorites', Чаты: '/chats', Профиль: '/profile' }
+
+interface StoreOptions {
+  path: string
+  initialPage: string
+  initialSection: string
+  initialProduct?: number
+  initialCategory?: string
+  initialSearch?: string
+}
+
+function useStoreValue({ path, initialPage, initialSection, initialProduct, initialCategory, initialSearch }: StoreOptions) {
+  const client = useQueryClient()
   const panel = path.startsWith('/admin') ? 'Администратор' : path.startsWith('/seller') ? 'Продавец' : ''
   const [page, setPage] = useState(initialPage),
     [section, setSection] = useState(initialSection),
@@ -18,12 +33,12 @@ function useStoreValue(path: string, initialPage: string, initialSection: string
     [myOrders, setMyOrders] = useState<number[]>([]),
     [stores, setStores] = useState(storesSeed),
     [reports, setReports] = useState(reportsSeed)
-  const [selected, setSelected] = useState(1),
+  const [selected, setSelected] = useState(initialProduct ?? 1),
     [zoom, setZoom] = useState(false),
     [tab, setTab] = useState('Хиты'),
-    [query, setQuery] = useState(''),
-    [search, setSearch] = useState('')
-  const [category, setCategory] = useState(''),
+    [query, setQuery] = useState(initialSearch ?? ''),
+    [search, setSearch] = useState(initialSearch ?? '')
+  const [category, setCategory] = useState(initialCategory ?? ''),
     [price, setPrice] = useState(''),
     [brand, setBrand] = useState(''),
     [rating, setRating] = useState(false),
@@ -49,9 +64,25 @@ function useStoreValue(path: string, initialPage: string, initialSection: string
   const count = Object.values(cart).reduce((a, b) => a + b, 0)
   const total = products.reduce((s, p) => s + p.price * (cart[p.id] || 0), 0)
   const delivery = total >= 500 ? 0 : 30
-  const go = (next: string) => {
+  // Адрес того, что сейчас на экране: сюда вернёмся после входа.
+  const here = () => {
+    if (page === 'Товар') return `/?product=${selected}`
+    if (page === 'Каталог') return `/?${new URLSearchParams({ view: 'catalog', category, q: search })}`
+    return CLOSED_PAGES[page] ?? '/'
+  }
+  // Это только удобство: настоящая проверка — на сервере, в страницах и API.
+  const requireLogin = async (next: string) => {
+    const user = await client.fetchQuery(meQuery).catch(() => null)
+    if (!user) window.location.assign(`/login?next=${encodeURIComponent(next)}`)
+    return Boolean(user)
+  }
+  const show = (next: string) => {
     setPage(next)
     window.scrollTo(0, 0)
+  }
+  const go = async (next: string) => {
+    const closed = CLOSED_PAGES[next]
+    if (!closed || (await requireLogin(closed))) show(next)
   }
   const panelGo = (next: string) => {
     setSection(next)
@@ -63,14 +94,20 @@ function useStoreValue(path: string, initialPage: string, initialSection: string
     setQuery('')
     setSearch('')
     setTab(collection)
-    go('Каталог')
+    show('Каталог')
   }
-  const add = (id: number, delta = 1) => setCart((prev) => ({ ...prev, [id]: Math.max(0, (prev[id] || 0) + delta) }))
-  const love = (id: number) => setFavorites((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]))
+  const add = async (id: number, delta = 1) => {
+    if (!(await requireLogin(here()))) return false
+    setCart((prev) => ({ ...prev, [id]: Math.max(0, (prev[id] || 0) + delta) }))
+    return true
+  }
+  const love = async (id: number) => {
+    if (await requireLogin(here())) setFavorites((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]))
+  }
   const open = (id: number) => {
     setSelected(id)
     setZoom(false)
-    go('Товар')
+    show('Товар')
   }
   const visible = products.filter(
     (p) => p.status !== 'Отклонён' && p.status !== 'На модерации' && !stores.some((s) => s.name === p.shop && s.blocked),
@@ -166,6 +203,8 @@ function useStoreValue(path: string, initialPage: string, initialSection: string
     total,
     delivery,
     go,
+    requireLogin,
+    here,
     panelGo,
     cat,
     add,
@@ -181,9 +220,9 @@ function useStoreValue(path: string, initialPage: string, initialSection: string
 
 const StoreContext = createContext<ReturnType<typeof useStoreValue> | null>(null)
 
-export function StoreProvider(props: { children: ReactNode; path: string; initialPage: string; initialSection: string }) {
-  const value = useStoreValue(props.path, props.initialPage, props.initialSection)
-  return <StoreContext.Provider value={value}>{props.children}</StoreContext.Provider>
+export function StoreProvider({ children, ...options }: StoreOptions & { children: ReactNode }) {
+  const value = useStoreValue(options)
+  return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>
 }
 
 export function useStore() {

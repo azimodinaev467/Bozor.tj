@@ -86,6 +86,9 @@ export function createApp(deps: AppDeps) {
   admin.use('/applications', adminApplicationRoutes(sellersService, sellers))
   app.use('/api/v1/admin', auth, requireRole('admin'), admin)
 
+  // Только для вошедших. Сами маршруты появятся на этапах 6 и 8, защита стоит уже сейчас.
+  app.use(['/api/v1/cart', '/api/v1/me/favorites', '/api/v1/checkout', '/api/v1/orders', '/api/v1/conversations'], auth)
+
   app.use('/api/v1/categories', categoryRoutes(pool))
   app.use('/api/v1/uploads', uploadRoutes(deps.uploadDir))
   app.use('/api/v1/seller-applications', auth, applicationRoutes(sellersService, sellers))

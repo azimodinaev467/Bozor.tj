@@ -155,16 +155,22 @@ export function createOrdersService(deps: {
     }
   }
 
+  // Один платёж на оформление: двойное нажатие не должно создать два счёта.
   async function ensurePayment(checkoutId: string, cents: number) {
-    const existing = await pool.query('SELECT 1 FROM payments WHERE checkout_id = $1', [checkoutId])
-    if (existing.rowCount) return
-    const active = provider()
-    const { ref } = await active.createPayment({ checkoutId, cents })
-    await pool.query(
-      `INSERT INTO payments (checkout_id, provider, provider_ref, amount, status)
-       SELECT $1, $2, $3, $4, 'pending' WHERE NOT EXISTS (SELECT 1 FROM payments WHERE checkout_id = $1)`,
-      [checkoutId, active.name, ref, money(cents)],
-    )
+    await withTransaction(pool, async (client) => {
+      // Второй запрос ждёт здесь, пока первый не запишет платёж.
+      await client.query('SELECT 1 FROM checkouts WHERE id = $1 FOR NO KEY UPDATE', [checkoutId])
+      const existing = await client.query('SELECT 1 FROM payments WHERE checkout_id = $1', [checkoutId])
+      if (existing.rowCount) return
+      const active = provider()
+      const { ref } = await active.createPayment({ checkoutId, cents })
+      await client.query("INSERT INTO payments (checkout_id, provider, provider_ref, amount, status) VALUES ($1, $2, $3, $4, 'pending')", [
+        checkoutId,
+        active.name,
+        ref,
+        money(cents),
+      ])
+    })
   }
 
   async function payment(userId: string, id: string): Promise<Payment> {

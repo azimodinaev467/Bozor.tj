@@ -271,6 +271,28 @@ describe('оформление и оплата', () => {
     expect((await pool.query('SELECT 1 FROM payments')).rowCount).toBe(1)
   })
 
+  it('одновременные запросы создают один платёж', async () => {
+    await addToCart(buyer, food.product)
+    const key = randomUUID()
+    // Запись платежей задерживается, чтобы оба запроса гарантированно столкнулись на этом шаге.
+    const blocker = await pool.connect()
+    try {
+      await blocker.query('BEGIN')
+      await blocker.query('LOCK TABLE payments IN SHARE MODE')
+      const both = Promise.all([1, 2].map(() => checkout(buyer, [[food, 'pickup']], 10.1, key)))
+      await vi.waitFor(async () => {
+        const waiting = await pool.query("SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'")
+        expect(waiting.rowCount).toBe(2)
+      })
+      await blocker.query('COMMIT')
+      expect((await both).map((r) => r.status)).toEqual([201, 201])
+    } finally {
+      await blocker.query('ROLLBACK')
+      blocker.release()
+    }
+    expect((await pool.query('SELECT 1 FROM payments')).rowCount).toBe(1)
+  })
+
   it('неоплаченный резерв возвращает товар на склад', async () => {
     await addToCart(buyer, tech.product)
     await checkout(buyer, [[tech, 'delivery']], 115).expect(201)

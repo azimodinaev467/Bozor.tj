@@ -6,8 +6,8 @@ export function AuthCard({ title, children }: { title: string; children: ReactNo
   return (
     <div className="grid min-h-screen place-items-center bg-canvas p-4 text-ink">
       <div className={`${surface} grid w-full max-w-md gap-4 p-6 sm:p-8`}>
-        <Link href="/" className="text-3xl font-extrabold tracking-tight text-accent">
-          Bozor<span className="text-caramel">.tj</span>
+        <Link href="/" className="text-3xl font-extrabold tracking-tight text-brand">
+          Bozor<span className="text-brand">.tj</span>
         </Link>
         <h1 className="text-2xl font-extrabold">{title}</h1>
         {children}

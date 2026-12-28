@@ -30,7 +30,7 @@ export function NotificationsList() {
   const items = list.data?.pages.flatMap((page) => page.items) ?? []
   return (
     <main className="mx-auto grid min-h-screen w-full max-w-xl content-start gap-3 bg-canvas p-4 text-ink sm:py-8">
-      <Link href="/profile" className="text-sm font-semibold text-accent underline">
+      <Link href="/profile" className="text-sm font-semibold text-brand underline">
         ← Профиль
       </Link>
       <h1 className="text-3xl font-extrabold tracking-tight">Уведомления</h1>
@@ -47,7 +47,7 @@ export function NotificationsList() {
         <Empty>Уведомлений нет</Empty>
       ) : (
         items.map((item) => (
-          <Link key={item.id} href="/profile/shop" className={`${surface} block p-4 ${item.read ? '' : 'border-accent'}`}>
+          <Link key={item.id} href="/profile/shop" className={`${surface} block p-4 ${item.read ? '' : 'border-brand'}`}>
             <p className={`text-sm break-words ${item.read ? '' : 'font-bold'}`}>{text(item)}</p>
             <p className="mt-1 text-xs text-muted">{new Date(item.createdAt).toLocaleString('ru-RU')}</p>
           </Link>

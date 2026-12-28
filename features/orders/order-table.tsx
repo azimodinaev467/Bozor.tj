@@ -12,7 +12,7 @@ export function OrderTable({ list }: { list: typeof ordersSeed }) {
         o.who,
         o.day,
         money(o.sum),
-        <span className="font-semibold text-accent">{o.status}</span>,
+        <span className="font-semibold text-brand">{o.status}</span>,
       ])}
     />
   )

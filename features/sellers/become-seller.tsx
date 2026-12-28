@@ -29,7 +29,7 @@ function Status() {
     return (
       <div className={`${surface} grid gap-4 p-5`}>
         <div>
-          <p className="font-bold text-accent">Заявка на проверке</p>
+          <p className="font-bold text-brand">Заявка на проверке</p>
           <p className="text-sm text-muted">Когда админ ответит, придёт уведомление.</p>
         </div>
         <ShopDetails shop={{ ...current, name: current.shopName }} />
@@ -52,7 +52,7 @@ function Status() {
 export function BecomeSeller() {
   return (
     <main className="mx-auto min-h-screen w-full max-w-xl bg-canvas p-4 text-ink sm:py-8">
-      <Link href="/profile" className="text-sm font-semibold text-accent underline">
+      <Link href="/profile" className="text-sm font-semibold text-brand underline">
         ← Профиль
       </Link>
       <h1 className="mt-3 mb-4 text-3xl font-extrabold tracking-tight">Открыть магазин</h1>

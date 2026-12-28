@@ -52,7 +52,7 @@ export function Panel({ admin }: { admin: boolean }) {
                 key={label}
                 aria-current={section === label ? 'page' : undefined}
                 onClick={() => panelGo(label)}
-                className={`flex min-h-11 cursor-pointer items-center gap-3 rounded-2xl px-3 text-left text-sm font-semibold ${section === label ? 'bg-soft text-accent' : 'hover:bg-soft'}`}
+                className={`flex min-h-11 cursor-pointer items-center gap-3 rounded-2xl px-3 text-left text-sm font-semibold ${section === label ? 'bg-soft text-brand' : 'hover:bg-soft'}`}
               >
                 <Icon name={icon} size={19} />
                 {label}
@@ -62,7 +62,7 @@ export function Panel({ admin }: { admin: boolean }) {
         </aside>
         <div className="min-w-0">
           <div className="mb-5">
-            <p className="text-sm font-semibold text-accent">{admin ? 'Панель администратора' : `Кабинет продавца · ${shopName}`}</p>
+            <p className="text-sm font-semibold text-brand">{admin ? 'Панель администратора' : `Кабинет продавца · ${shopName}`}</p>
             <h1 className="mt-1 text-3xl font-extrabold tracking-tight sm:text-4xl">{section}</h1>
           </div>
           {!admin ? (

@@ -20,7 +20,7 @@ export const metadata = pageMeta({
 export default function Page() {
   return (
     <main className="mx-auto min-h-screen w-full max-w-xl bg-canvas p-4 text-ink sm:py-8">
-      <Link href="/" className="text-sm font-semibold text-accent underline">
+      <Link href="/" className="text-sm font-semibold text-brand underline">
         ← На главную
       </Link>
       <h1 className="mt-3 text-3xl font-extrabold tracking-tight">Правила для продавцов</h1>

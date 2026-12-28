@@ -23,7 +23,7 @@ export function AdminShops() {
             <p className="text-muted">
               {shop.ownerName}, +{shop.ownerPhone} · товаров: {shop.products}
             </p>
-            <p className={shop.subscriptionUntil ? 'text-accent' : 'text-danger'}>
+            <p className={shop.subscriptionUntil ? 'text-brand' : 'text-danger'}>
               {shop.subscriptionUntil
                 ? `Подписка до ${new Date(shop.subscriptionUntil).toLocaleDateString('ru-RU')}`
                 : 'Подписка не активна'}

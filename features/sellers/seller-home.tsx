@@ -16,7 +16,7 @@ export function SellerHome({ shop, section }: { shop: UseQueryResult<SellerShop>
   if (section === 'Обзор' || section === 'Подписка')
     return (
       <div className="grid gap-4">
-        <p className={`${surface} p-5 ${until ? 'text-accent' : 'text-danger'}`}>
+        <p className={`${surface} p-5 ${until ? 'text-brand' : 'text-danger'}`}>
           {until
             ? `Подписка активна до ${new Date(until).toLocaleDateString('ru-RU')}`
             : 'Подписка не активна. Пока нет оплаты, её включает администратор.'}
@@ -24,7 +24,7 @@ export function SellerHome({ shop, section }: { shop: UseQueryResult<SellerShop>
         {section === 'Обзор' && (
           <div className={`${surface} grid gap-4 p-5`}>
             <ShopDetails shop={shop.data} />
-            <Link href={`/shop/${shop.data.slug}`} className="text-sm font-semibold text-accent underline">
+            <Link href={`/shop/${shop.data.slug}`} className="text-sm font-semibold text-brand underline">
               Страница магазина для покупателей
             </Link>
           </div>

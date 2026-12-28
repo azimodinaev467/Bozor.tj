@@ -63,7 +63,7 @@ export function RoleLinks() {
   return (
     <p className="mt-6 flex flex-wrap gap-4 text-sm">
       {links.map((link) => (
-        <Link key={link.href} href={link.href} className="font-semibold text-accent underline">
+        <Link key={link.href} href={link.href} className="font-semibold text-brand underline">
           {link.label}
         </Link>
       ))}

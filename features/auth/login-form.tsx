@@ -18,7 +18,7 @@ export function LoginForm({ next, required }: { next: string; required: boolean 
   return (
     <AuthCard title="Вход">
       {required && (
-        <p role="status" className="rounded-2xl bg-soft px-4 py-3 text-sm font-semibold text-accent">
+        <p role="status" className="rounded-2xl bg-soft px-4 py-3 text-sm font-semibold text-brand">
           Войдите, чтобы продолжить
         </p>
       )}
@@ -43,18 +43,18 @@ export function LoginForm({ next, required }: { next: string; required: boolean 
           Войти
         </button>
       </form>
-      <Link href="/reset-password" className="text-sm font-semibold text-accent underline">
+      <Link href="/reset-password" className="text-sm font-semibold text-brand underline">
         Забыли пароль?
       </Link>
       <p className="text-sm text-muted">
         Нет аккаунта?{' '}
-        <Link href={`/register?next=${encodeURIComponent(next)}`} className="font-semibold text-accent underline">
+        <Link href={`/register?next=${encodeURIComponent(next)}`} className="font-semibold text-brand underline">
           Зарегистрироваться
         </Link>
       </p>
       <p className="text-sm text-muted">
         У вас есть магазин?{' '}
-        <Link href="/register?next=%2Fprofile%2Fshop" className="font-semibold text-accent underline">
+        <Link href="/register?next=%2Fprofile%2Fshop" className="font-semibold text-brand underline">
           Открыть магазин
         </Link>
       </p>

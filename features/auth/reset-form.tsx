@@ -82,7 +82,7 @@ export function ResetForm() {
           </button>
         )}
       </form>
-      <Link href="/login" className="text-sm font-semibold text-accent underline">
+      <Link href="/login" className="text-sm font-semibold text-brand underline">
         Назад ко входу
       </Link>
     </AuthCard>

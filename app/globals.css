@@ -6,29 +6,25 @@
 
 /* Все цвета сайта меняются здесь. */
 @theme static {
-  --color-canvas: #fefcfa;
-  --color-surface: #ffffff;
-  --color-line: #eadbc8;
-  --color-ink: #3b2415;
-  --color-muted: #7a6350;
-  --color-accent: #7d5230;
-  --color-price: #9a5a1c;
-  --color-soft: #f6e6d0;
-  --color-danger: #a92032;
-  --color-brand: #9e7b4f;
-  --color-brand-dark: #85653c;
-  --color-caramel: #c48b58;
-  --color-tan: #b08057;
-  --color-cream: #fbeedc;
-  --color-banner: #f0c9a0;
-  --color-shadow: rgb(125 82 48 / 0.35);
-  --color-shadow-strong: rgb(125 82 48 / 0.5);
-
-  /* Шапка: градиент слева направо. Правый край темнее, чтобы белые значки читались. */
+  /* Оранжевый шапки. От этих двух цветов зависят баннеры, кнопки, вкладки и ссылки. */
   --color-header-from: #c96a0a;
   --color-header-to: #d98210;
   --color-header-control: #fff8ef;
   --color-header-active: rgb(0 0 0 / 0.16);
+
+  /* Кнопки и ссылки: тот же оранжевый, чуть ярче к красному, чтобы белый текст читался. */
+  --color-brand: color-mix(in srgb, var(--color-header-from) 55%, #b84400);
+  --color-brand-dark: color-mix(in srgb, var(--color-brand) 80%, #a02c00);
+  --color-soft: color-mix(in srgb, var(--color-header-to) 12%, #ffffff);
+
+  --color-canvas: #fefcfa;
+  --color-surface: #ffffff;
+  --color-line: #ece9e7;
+  --color-ink: #1f2024;
+  --color-muted: #63656d;
+  --color-danger: #a92032;
+  --color-shadow: rgb(31 32 36 / 0.16);
+  --color-shadow-strong: rgb(31 32 36 / 0.26);
 }
 
 @utility bg-header {
@@ -47,8 +43,18 @@
     font-family: var(--font-inter), system-ui, sans-serif;
   }
   :where(a, button, input, select, textarea, summary, [role='button'], [role='tab']):focus-visible {
-    outline: 2px solid var(--color-accent);
+    outline: 2px solid var(--color-brand);
     outline-offset: 2px;
+  }
+  /* На оранжевом фоне рамка фокуса белая, внутри светлого поля поиска — оранжевая. */
+  .bg-header :where(a, button):focus-visible {
+    outline-color: var(--color-surface);
+  }
+  .bg-header form :where(button, input):focus-visible {
+    outline-color: var(--color-brand);
+  }
+  input {
+    accent-color: var(--color-brand);
   }
   button:disabled {
     cursor: not-allowed;

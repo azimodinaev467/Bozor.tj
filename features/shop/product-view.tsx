@@ -40,7 +40,7 @@ export function ProductView({ product }: { product: Product }) {
                   aria-label={`Фото ${i + 1}`}
                   aria-pressed={photo === i}
                   onClick={() => setPhoto(i)}
-                  className={`relative size-16 cursor-pointer overflow-hidden rounded-2xl border-2 ${photo === i ? 'border-accent' : 'border-line'}`}
+                  className={`relative size-16 cursor-pointer overflow-hidden rounded-2xl border-2 ${photo === i ? 'border-brand' : 'border-line'}`}
                 >
                   <Image src={src} alt={`${product.title}, фото ${i + 1}`} fill sizes="64px" className="object-cover" />
                 </button>
@@ -49,11 +49,11 @@ export function ProductView({ product }: { product: Product }) {
           )}
         </div>
         <div className={`${surface} h-fit min-w-0 p-5 sm:p-7`}>
-          <Link href={`/shop/${product.shopSlug}`} className="text-sm font-semibold text-accent underline">
+          <Link href={`/shop/${product.shopSlug}`} className="text-sm font-semibold text-brand underline">
             {product.shopName}
           </Link>
           <h1 className="mt-2 text-3xl font-extrabold tracking-tight break-words">{product.title}</h1>
-          <p className="mt-4 text-3xl font-extrabold text-price">
+          <p className="mt-4 text-3xl font-extrabold text-brand">
             {money(product.price)}{' '}
             {product.oldPrice !== null && (
               <>

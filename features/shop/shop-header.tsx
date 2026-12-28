@@ -48,7 +48,7 @@ export function ShopHeader({ query = '' }: { query?: string }) {
           </Form>
           {home && (
             <>
-              <div className="mt-3 justify-self-start drop-shadow-[0_2px_6px_rgba(59,36,21,.45)]">
+              <div className="mt-3 justify-self-start drop-shadow-[0_2px_6px_var(--color-shadow-strong)]">
                 <p className="text-[26px] leading-[1.15] font-bold">
                   Больше
                   <br />
@@ -66,7 +66,7 @@ export function ShopHeader({ query = '' }: { query?: string }) {
               <img
                 src="/bazar/bag-banner.webp"
                 alt=""
-                className="pointer-events-none absolute right-4 bottom-4 h-[140px] w-auto drop-shadow-[0_10px_10px_rgba(59,36,21,.35)]"
+                className="pointer-events-none absolute right-4 bottom-4 h-[140px] w-auto drop-shadow-[0_10px_10px_var(--color-shadow-strong)]"
               />
             </>
           )}

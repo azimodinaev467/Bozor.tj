@@ -27,7 +27,7 @@ export function PanelBody() {
         <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
           {metrics.map(([label, value, icon]) => (
             <div key={label} className={`${surface} min-w-0 p-4 sm:p-5`}>
-              <span className="mb-3 grid size-10 place-items-center rounded-2xl bg-soft text-accent">
+              <span className="mb-3 grid size-10 place-items-center rounded-2xl bg-soft text-brand">
                 <Icon name={icon} size={20} />
               </span>
               <div className="text-sm text-muted">{label}</div>
@@ -47,7 +47,7 @@ export function PanelBody() {
           s.name,
           s.sold,
           money(s.sum),
-          <b className={s.late ? 'text-danger' : 'text-accent'}>{s.late ? 'Просрочена' : 'Активна'}</b>,
+          <b className={s.late ? 'text-danger' : 'text-brand'}>{s.late ? 'Просрочена' : 'Активна'}</b>,
           <span className={s.late ? 'font-semibold text-danger' : ''}>{s.due}</span>,
           <button
             className={secondary}

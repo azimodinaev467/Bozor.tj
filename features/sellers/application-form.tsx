@@ -96,7 +96,7 @@ export function ApplicationForm({ previous, phone }: { previous: Application | n
           label={
             <>
               Согласен с{' '}
-              <Link href="/rules" target="_blank" className="text-accent underline">
+              <Link href="/rules" target="_blank" className="text-brand underline">
                 правилами для продавцов
               </Link>
             </>

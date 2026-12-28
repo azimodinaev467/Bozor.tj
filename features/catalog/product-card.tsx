@@ -33,17 +33,17 @@ export function ProductCard({ p }: { p: Card }) {
         <button
           onClick={() => act(SOON.favorite)}
           aria-label="Избранное"
-          className="absolute top-2 right-2 grid size-11 cursor-pointer place-items-center rounded-full bg-surface/90 text-accent hover:bg-surface"
+          className="absolute top-2 right-2 grid size-11 cursor-pointer place-items-center rounded-full bg-surface/90 text-brand hover:bg-surface"
         >
           <Icon name="heart" size={20} />
         </button>
       </div>
       <div className="p-3 sm:p-4">
         <div className="flex flex-wrap items-baseline gap-x-2">
-          <strong className="text-lg font-extrabold text-price sm:text-xl">{money(p.price)}</strong>
+          <strong className="text-lg font-extrabold text-brand sm:text-xl">{money(p.price)}</strong>
           {p.oldPrice !== null && <del className="text-sm text-muted">{money(p.oldPrice)}</del>}
         </div>
-        <Link href={href} className="mt-1 block min-h-11 text-sm font-semibold break-words hover:text-accent">
+        <Link href={href} className="mt-1 block min-h-11 text-sm font-semibold break-words hover:text-brand">
           {p.title}
         </Link>
         <div className="mt-1 flex items-center justify-between gap-1">
@@ -52,7 +52,7 @@ export function ProductCard({ p }: { p: Card }) {
             onClick={() => act(SOON.cart)}
             disabled={!p.inStock}
             aria-label={`В корзину: ${p.title}`}
-            className="grid size-11 shrink-0 cursor-pointer place-items-center rounded-2xl bg-soft text-accent hover:bg-brand hover:text-white"
+            className="grid size-11 shrink-0 cursor-pointer place-items-center rounded-2xl bg-soft text-brand hover:bg-brand hover:text-white"
           >
             <Icon name="cart" size={20} />
           </button>

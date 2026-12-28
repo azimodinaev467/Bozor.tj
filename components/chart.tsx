@@ -15,7 +15,7 @@ export function Chart({ values }: { values: number[] }) {
                 role="img"
                 aria-label={`${date(i - 6)}: ${money(v)}`}
                 title={money(v)}
-                className="w-full max-w-14 rounded-t-lg bg-caramel"
+                className="w-full max-w-14 rounded-t-lg bg-brand"
                 style={{ height: `${(v / max) * 100}%`, minHeight: 3 }}
               />
             </div>

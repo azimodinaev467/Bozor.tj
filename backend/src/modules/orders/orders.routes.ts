@@ -1,0 +1,95 @@
+import { cancelSchema, checkoutInputSchema, deliverByCodeSchema, deliverByQrSchema, deliveryInputSchema, idSchema } from '@bozor/shared'
+import { Router, type Request } from 'express'
+import { z } from 'zod'
+import { NotFoundError, UnauthorizedError } from '../../errors/app-error'
+import type { OrdersService } from './orders.service'
+
+const query = z.object({ cursor: idSchema.optional() })
+const userId = (req: Request) => {
+  if (!req.user) throw new UnauthorizedError()
+  return req.user.id
+}
+const id = (req: Request) => {
+  const parsed = idSchema.safeParse(req.params.id)
+  if (!parsed.success) throw new NotFoundError()
+  return parsed.data
+}
+
+// Покупатель: только свои платежи и заказы (id пользователя из сессии).
+export function checkoutRoutes(service: OrdersService, testPayments: boolean): Router {
+  const router = Router()
+  router.get('/preview', async (req, res) => {
+    res.json({ data: await service.preview(userId(req)) })
+  })
+  router.post('/', async (req, res) => {
+    res.status(201).json({ data: await service.createCheckout(userId(req), checkoutInputSchema.parse(req.body)) })
+  })
+  router.get('/:id', async (req, res) => {
+    res.json({ data: await service.payment(userId(req), id(req)) })
+  })
+  // Кнопки тестовой оплаты. В production этих адресов нет.
+  if (testPayments) {
+    router.post('/:id/test-pay', async (req, res) => {
+      res.json({ data: await service.testPay(userId(req), id(req), 'succeeded') })
+    })
+    router.post('/:id/test-fail', async (req, res) => {
+      res.json({ data: await service.testPay(userId(req), id(req), 'failed') })
+    })
+  }
+  return router
+}
+
+export function orderRoutes(service: OrdersService): Router {
+  const router = Router()
+  router.get('/', async (req, res) => {
+    res.json({ data: await service.buyerOrders(userId(req), query.parse(req.query).cursor) })
+  })
+  router.get('/:id', async (req, res) => {
+    res.json({ data: await service.buyerOrder(userId(req), id(req)) })
+  })
+  router.post('/:id/cancel', async (req, res) => {
+    await service.cancelByBuyer(userId(req), id(req))
+    res.status(204).end()
+  })
+  return router
+}
+
+// Продавец (роль проверена выше): только заказы своего магазина.
+export function sellerOrderRoutes(service: OrdersService): Router {
+  const router = Router()
+  router.get('/', async (req, res) => {
+    res.json({ data: await service.sellerOrders(userId(req), query.parse(req.query).cursor) })
+  })
+  router.post('/scan', async (req, res) => {
+    res.json({ data: await service.deliverByQr(userId(req), deliverByQrSchema.parse(req.body).token) })
+  })
+  router.post('/:id/confirm', async (req, res) => {
+    await service.confirm(userId(req), id(req))
+    res.status(204).end()
+  })
+  router.post('/:id/cancel', async (req, res) => {
+    await service.cancelBySeller(userId(req), id(req), cancelSchema.parse(req.body).reason)
+    res.status(204).end()
+  })
+  router.post('/:id/arrived', async (req, res) => {
+    await service.arrived(userId(req), id(req))
+    res.status(204).end()
+  })
+  router.post('/:id/deliver', async (req, res) => {
+    await service.deliverByCode(userId(req), id(req), deliverByCodeSchema.parse(req.body).code)
+    res.status(204).end()
+  })
+  return router
+}
+
+export function sellerDeliveryRoutes(service: OrdersService): Router {
+  const router = Router()
+  router.get('/', async (req, res) => {
+    res.json({ data: await service.deliverySettings(userId(req)) })
+  })
+  router.put('/', async (req, res) => {
+    await service.saveDelivery(userId(req), deliveryInputSchema.parse(req.body))
+    res.status(204).end()
+  })
+  return router
+}

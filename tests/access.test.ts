@@ -21,6 +21,9 @@ const CLOSED: Record<string, Role | undefined> = {
   cart: undefined,
   favorites: undefined,
   chats: undefined,
+  checkout: undefined,
+  pay: undefined,
+  orders: undefined,
 }
 
 // «../app/(protected)/admin/[[...section]]/page.tsx» → «admin»
@@ -77,14 +80,23 @@ describe('открытие магазина', () => {
 })
 
 describe('middleware', () => {
-  it.each(['/admin', '/admin/payments', '/seller', '/seller/orders', '/profile', '/cart', '/favorites', '/chats'])(
-    'гость на %s уходит на вход',
-    (path) => {
-      const response = middleware(new NextRequest(`http://localhost:3000${path}`))
-      expect(response.status).toBe(307)
-      expect(response.headers.get('location')).toBe(`http://localhost:3000/login?next=${encodeURIComponent(path)}`)
-    },
-  )
+  it.each([
+    '/admin',
+    '/admin/payments',
+    '/seller',
+    '/seller/orders',
+    '/profile',
+    '/cart',
+    '/favorites',
+    '/chats',
+    '/checkout',
+    '/pay/1',
+    '/orders/1',
+  ])('гость на %s уходит на вход', (path) => {
+    const response = middleware(new NextRequest(`http://localhost:3000${path}`))
+    expect(response.status).toBe(307)
+    expect(response.headers.get('location')).toBe(`http://localhost:3000/login?next=${encodeURIComponent(path)}`)
+  })
 
   it('стоит на всех закрытых разделах', () => {
     expect(config.matcher).toEqual(expect.arrayContaining(Object.keys(CLOSED).map((name) => `/${name}/:path*`)))

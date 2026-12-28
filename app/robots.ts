@@ -9,7 +9,21 @@ export default function robots(): MetadataRoute.Robots {
       userAgent: '*',
       // Фото товаров лежат под /api, их индексировать можно.
       allow: ['/', '/api/v1/uploads/'],
-      disallow: ['/admin', '/seller', '/profile', '/cart', '/favorites', '/chats', '/login', '/register', '/reset-password', '/api/'],
+      disallow: [
+        '/admin',
+        '/seller',
+        '/profile',
+        '/cart',
+        '/favorites',
+        '/checkout',
+        '/pay',
+        '/orders',
+        '/chats',
+        '/login',
+        '/register',
+        '/reset-password',
+        '/api/',
+      ],
     },
     sitemap: absolute('/sitemap.xml'),
   }

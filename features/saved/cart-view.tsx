@@ -69,7 +69,9 @@ export function CartView() {
       ))}
       <div className={`${surface} p-5`}>
         <p className="text-xl font-extrabold">Итого: {money(total)}</p>
-        <p className="mt-1 text-sm text-muted">Оформление заказа появится на следующем этапе.</p>
+        <Link href="/checkout" className={`${primary} mt-3`}>
+          Оформить заказ
+        </Link>
       </div>
     </div>
   )

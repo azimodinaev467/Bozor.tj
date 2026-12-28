@@ -4,6 +4,8 @@ import type { SellerShop } from '@bozor/shared'
 import type { UseQueryResult } from '@tanstack/react-query'
 import Link from 'next/link'
 import { LoadError, Loading } from '@/components/query-state'
+import { DeliverySettings } from '@/features/orders/delivery-settings'
+import { SellerOrders } from '@/features/orders/seller-orders'
 import { SellerProducts } from '@/features/products/seller-products'
 import { secondary, surface } from '@/lib/styles'
 import { NoSubscription } from './no-subscription'
@@ -21,7 +23,6 @@ export const sellerPaths: Record<string, string> = {
 
 // Разделы, которых ещё нет: в меню помечены «Скоро».
 export const soonSections: Record<string, string> = {
-  Заказы: 'Здесь будут заказы покупателей: новые, в доставке и выполненные.',
   Чаты: 'Здесь будет переписка с покупателями по оплаченным заказам.',
   Статистика: 'Здесь будут продажи и выручка магазина.',
 }
@@ -42,6 +43,7 @@ export function SellerHome({
         <p className="text-sm text-muted">{soonSections[section]}</p>
       </div>
     )
+  if (section === 'Заказы') return <SellerOrders />
   if (shop.isPending) return <Loading />
   if (shop.isError) return <LoadError error={shop.error} retry={() => shop.refetch()} />
   const until = shop.data.subscriptionUntil
@@ -79,6 +81,7 @@ export function SellerHome({
           Страница магазина для покупателей
         </Link>
       </div>
+      <DeliverySettings />
     </div>
   )
 }

@@ -30,6 +30,16 @@ import { createImageStorage, uploadRoutes } from './modules/uploads/images'
 import { createSavedRepository } from './modules/saved/saved.repository'
 import { avatarRoutes } from './modules/profile/profile.routes'
 import { createProfileService } from './modules/profile/profile.service'
+import { createDispatcher } from './modules/notifications/dispatcher'
+import { checkoutRoutes, orderRoutes, sellerDeliveryRoutes, sellerOrderRoutes } from './modules/orders/orders.routes'
+import { createOrdersRepository } from './modules/orders/orders.repository'
+import { createOrdersService } from './modules/orders/orders.service'
+import { createReceipts } from './modules/orders/receipts'
+import type { PaymentProvider } from './modules/payments/payment.provider'
+import { createTestProvider } from './modules/payments/test.provider'
+import { createPushRepository } from './modules/push/push.repository'
+import { pushRoutes } from './modules/push/push.routes'
+import type { PushSender } from './modules/push/push.sender'
 import { cartRoutes, favoriteRoutes } from './modules/saved/saved.routes'
 
 export interface AppDeps {
@@ -43,6 +53,32 @@ export interface AppDeps {
   uploadDir: string
   trustProxy?: string
   health?: HealthRepository
+  push?: PushSender | null
+}
+
+// Заказы и отправка уведомлений нужны и запросам, и фоновым задачам.
+export function createOrderServices(deps: AppDeps) {
+  const { pool, logger } = deps
+  // Тестовая оплата не может включиться в production; SmartPay подключается после получения документации.
+  const provider: PaymentProvider | null = deps.production ? null : createTestProvider()
+  const orders = createOrdersService({
+    pool,
+    logger,
+    provider,
+    repository: createOrdersRepository(pool),
+    receipts: createReceipts(deps.codeSecret),
+    limiter: createRateLimiter(deps.redis),
+  })
+  const subscriptions = createPushRepository(pool)
+  const dispatch = createDispatcher({
+    pool,
+    subscriptions,
+    push: deps.push ?? null,
+    sms: deps.sms,
+    siteUrl: deps.corsOrigin,
+    logger,
+  })
+  return { orders, dispatch, subscriptions, testPayments: provider?.test ?? false }
 }
 
 export function createApp(deps: AppDeps) {
@@ -90,8 +126,12 @@ export function createApp(deps: AppDeps) {
   app.use(cookieParser())
   app.use('/api/v1/auth', authRoutes({ service, sessions, auth, cookieName, secureCookie: deps.production }))
 
+  const { orders, subscriptions, testPayments } = createOrderServices(deps)
+
   // Всё под этими путями закрыто по роли, в том числе маршруты будущих этапов.
   const seller = Router()
+  seller.use('/orders', sellerOrderRoutes(orders))
+  seller.use('/delivery', sellerDeliveryRoutes(orders))
   seller.use('/products', sellerProductRoutes(productsService, products))
   seller.use(sellerRoutes(sellers))
   app.use('/api/v1/seller', auth, requireRole('seller'), seller)
@@ -100,12 +140,16 @@ export function createApp(deps: AppDeps) {
   admin.use('/shops', adminShopRoutes(sellers))
   app.use('/api/v1/admin', auth, requireRole('admin'), admin)
 
-  // Только для вошедших. Заказы и чаты появятся на этапах 6 и 8, защита стоит уже сейчас.
+  // Только для вошедших. Чаты появятся позже, защита стоит уже сейчас.
   app.use(['/api/v1/cart', '/api/v1/me/favorites', '/api/v1/checkout', '/api/v1/orders', '/api/v1/conversations'], auth)
   const saved = createSavedRepository(pool)
   app.use('/api/v1/cart', cartRoutes(saved))
   app.use('/api/v1/me/favorites', favoriteRoutes(saved))
   app.use('/api/v1/me/avatar', auth, avatarRoutes(createProfileService({ repository, images, limiter })))
+
+  app.use('/api/v1/checkout', checkoutRoutes(orders, testPayments))
+  app.use('/api/v1/orders', orderRoutes(orders))
+  app.use('/api/v1/me/push', auth, pushRoutes({ repository: subscriptions, sender: deps.push ?? null, limiter }))
 
   app.use('/api/v1/categories', categoryRoutes(pool))
   app.use('/api/v1', catalogRoutes(products))

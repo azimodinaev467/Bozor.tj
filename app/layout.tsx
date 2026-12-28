@@ -13,7 +13,7 @@ export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
   title: { default: 'Bozor.tj — маркетплейс Таджикистана', template: '%s — Bozor.tj' },
   description: 'Товары от магазинов Таджикистана: продукты, одежда, техника, еда, спорт и товары для дома.',
-  icons: { icon: '/favicon.png' },
+  icons: { icon: '/favicon.png', apple: '/icon-192.png' },
 }
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

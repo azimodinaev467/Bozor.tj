@@ -1,0 +1,467 @@
+import { randomUUID } from 'node:crypto'
+import { buyerOrderSchema, checkoutPreviewSchema, pageSchema, paymentSchema, sellerOrderSchema, type Role } from '@bozor/shared'
+import { Redis } from 'ioredis'
+import type pg from 'pg'
+import { pino } from 'pino'
+import request from 'supertest'
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { createApp, createOrderServices, type AppDeps } from '../src/app'
+import { createPool } from '../src/db/pool'
+import { createSessions } from '../src/modules/auth/sessions'
+import type { PushSender } from '../src/modules/push/push.sender'
+import { createTestDatabase } from './helpers/database'
+
+const ORIGIN = 'http://localhost:3000'
+let pool: pg.Pool
+let redis: Redis
+let app: ReturnType<typeof createApp>
+let deps: AppDeps
+
+const sms: { phone: string; text: string }[] = []
+const pushed: { endpoint: string; body: string }[] = []
+const push: PushSender = {
+  publicKey: 'test-key',
+  async send(target, message) {
+    if (target.endpoint.endsWith('/gone')) return 'gone'
+    pushed.push({ endpoint: target.endpoint, body: message.body })
+    return 'sent'
+  },
+}
+
+beforeAll(async () => {
+  const database = await createTestDatabase('bozor_test_orders')
+  database.migrate('up')
+  const logger = pino({ level: 'silent' })
+  pool = createPool(database.url, logger)
+  const redisUrl = new URL(process.env.REDIS_URL ?? 'redis://localhost:6379')
+  redisUrl.pathname = '/10'
+  redis = new Redis(redisUrl.toString())
+  deps = {
+    pool,
+    redis,
+    logger,
+    uploadDir: 'unused',
+    corsOrigin: ORIGIN,
+    codeSecret: 'test-secret-test-secret-test-secret',
+    production: false,
+    push,
+    sms: {
+      send: async ({ phone, text }) => {
+        sms.push({ phone, text })
+        return { msgId: null }
+      },
+    },
+  }
+  app = createApp(deps)
+})
+afterAll(async () => {
+  await redis?.quit()
+  await pool?.end()
+})
+
+interface Person {
+  id: string
+  cookie: string
+}
+interface Shop {
+  owner: Person
+  id: string
+  product: string
+}
+let phone = 900000000
+let buyer: Person, other: Person, food: Shop, tech: Shop
+
+async function signIn(...roles: Role[]): Promise<Person> {
+  const { rows } = await pool.query<{ id: string }>(
+    "INSERT INTO users (name, phone, password_hash) VALUES ('Тест', $1, 'x') RETURNING id",
+    [`992${++phone}`],
+  )
+  const id = rows[0]?.id ?? ''
+  for (const role of ['buyer', ...roles]) await pool.query('INSERT INTO user_roles (user_id, role) VALUES ($1, $2)', [id, role])
+  return { id, cookie: `sid=${await createSessions(redis).create(id)}` }
+}
+
+// Магазин с подпиской, доставкой за deliveryPrice и одним товаром.
+async function openShop(name: string, price: number, stock: number, deliveryPrice: number): Promise<Shop> {
+  const owner = await signIn('seller')
+  const shop = await pool.query<{ id: string }>(
+    `INSERT INTO shops (owner_id, name, slug, category_id, city, address, phone, description)
+     VALUES ($1, $2, $3, 1, 'Душанбе', 'Рудаки 1', '992900000000', 'о') RETURNING id`,
+    [owner.id, name, `shop-${owner.id}`],
+  )
+  const id = shop.rows[0]?.id ?? ''
+  await pool.query(
+    "INSERT INTO subscriptions (shop_id, plan_id, status, starts_at, ends_at) SELECT $1, id, 'active', now(), now() + interval '30 days' FROM subscription_plans LIMIT 1",
+    [id],
+  )
+  await pool.query("INSERT INTO delivery_options (shop_id, type, price, areas) VALUES ($1, 'delivery', $2, 'Сино')", [id, deliveryPrice])
+  await pool.query("INSERT INTO delivery_options (shop_id, type) VALUES ($1, 'pickup')", [id])
+  const product = await pool.query<{ id: string }>(
+    "INSERT INTO products (shop_id, category_id, title, description, price, stock) VALUES ($1, 1, $2, 'описание товара', $3, $4) RETURNING id",
+    [id, `Товар ${name}`, price, stock],
+  )
+  return { owner, id, product: product.rows[0]?.id ?? '' }
+}
+
+beforeEach(async () => {
+  await redis.flushdb()
+  await pool.query('TRUNCATE users, audit_log, payment_events RESTART IDENTITY CASCADE')
+  await pool.query(
+    "INSERT INTO subscription_plans (name, price, period_days) SELECT 'Тест', 1, 30 WHERE NOT EXISTS (SELECT 1 FROM subscription_plans)",
+  )
+  sms.length = 0
+  pushed.length = 0
+  buyer = await signIn()
+  other = await signIn()
+  food = await openShop('Еда', 10.1, 5, 0)
+  tech = await openShop('Техника', 100, 1, 15)
+})
+
+const get = (path: string, who?: Person) =>
+  request(app)
+    .get(`/api/v1${path}`)
+    .set('Cookie', who?.cookie ?? '')
+const post = (path: string, who?: Person, body?: object) =>
+  request(app)
+    .post(`/api/v1${path}`)
+    .set('Origin', ORIGIN)
+    .set('Cookie', who?.cookie ?? '')
+    .send(body)
+const addToCart = (who: Person, product: string) => post(`/cart/${product}`, who).expect(204)
+
+const contact = { name: 'Покупатель', phone: '900000001', address: 'ул. Сомони, 5' }
+const checkout = (who: Person, choices: [Shop, 'delivery' | 'pickup'][], expectedTotal: number, key: string = randomUUID()) =>
+  post('/checkout', who, {
+    key,
+    choices: choices.map(([shop, type]) => ({ shopId: shop.id, type })),
+    contact,
+    expectedTotal,
+  })
+const stock = async (shop: Shop) => (await pool.query('SELECT stock FROM products WHERE id = $1', [shop.product])).rows[0].stock as number
+const orders = async (who: Person) => pageSchema(buyerOrderSchema).parse((await get('/orders', who)).body.data).items
+const sellerOrders = async (shop: Shop) => pageSchema(sellerOrderSchema).parse((await get('/seller/orders', shop.owner)).body.data).items
+
+// Оплаченный заказ из одного магазина.
+async function paidOrder(shop: Shop, who: Person = buyer) {
+  await addToCart(who, shop.product)
+  const price = shop === food ? 10.1 : 100
+  const delivery = shop === food ? 0 : 15
+  const created = paymentSchema.parse((await checkout(who, [[shop, 'delivery']], price + delivery).expect(201)).body.data)
+  await post(`/checkout/${created.checkoutId}/test-pay`, who).expect(200)
+  const list = await orders(who)
+  return { checkoutId: created.checkoutId, id: list[0]?.id ?? '' }
+}
+const confirm = (shop: Shop, id: string) => post(`/seller/orders/${id}/confirm`, shop.owner).expect(204)
+const receiptOf = async (id: string, who: Person = buyer) => buyerOrderSchema.parse((await get(`/orders/${id}`, who)).body.data).receipt
+
+describe('оформление и оплата', () => {
+  it('одна оплата, отдельный заказ на каждый магазин со своей доставкой', async () => {
+    await addToCart(buyer, food.product)
+    await addToCart(buyer, food.product)
+    await addToCart(buyer, tech.product)
+    const preview = checkoutPreviewSchema.parse((await get('/checkout/preview', buyer)).body.data)
+    expect(preview.shops.map((s) => [s.shopName, s.subtotal, s.options.find((o) => o.type === 'delivery')?.price])).toEqual([
+      ['Еда', 20.2, 0],
+      ['Техника', 100, 15],
+    ])
+    const created = await checkout(
+      buyer,
+      [
+        [food, 'pickup'],
+        [tech, 'delivery'],
+      ],
+      135.2,
+    ).expect(201)
+    const payment = paymentSchema.parse(created.body.data)
+    expect(payment).toMatchObject({ total: 135.2, status: 'pending', test: true })
+    expect([await stock(food), await stock(tech)]).toEqual([3, 0])
+
+    await post(`/checkout/${payment.checkoutId}/test-pay`, buyer).expect(200)
+    const list = await orders(buyer)
+    expect(list.map((o) => [o.shopName, o.status, o.total, o.deliveryType])).toEqual([
+      ['Техника', 'paid', 115, 'delivery'],
+      ['Еда', 'paid', 20.2, 'pickup'],
+    ])
+    expect((await get('/cart', buyer)).body.data).toEqual([])
+    expect(await sellerOrders(food)).toHaveLength(1)
+    expect((await sellerOrders(food))[0]?.contact.address).toBe('')
+  })
+
+  it('не принимает изменившуюся сумму, доставку без адреса и чужой способ получения', async () => {
+    await addToCart(buyer, tech.product)
+    expect((await checkout(buyer, [[tech, 'delivery']], 100)).body.error.code).toBe('PRICE_CHANGED')
+    await pool.query('UPDATE products SET price = 120 WHERE id = $1', [tech.product])
+    expect((await checkout(buyer, [[tech, 'delivery']], 115)).status).toBe(409)
+    const noAddress = await post('/checkout', buyer, {
+      key: randomUUID(),
+      choices: [{ shopId: tech.id, type: 'delivery' }],
+      contact: { ...contact, address: '' },
+      expectedTotal: 135,
+    })
+    expect(noAddress.status).toBe(422)
+    expect((await checkout(buyer, [[food, 'pickup']], 120)).status).toBe(422)
+    expect(await stock(tech)).toBe(1)
+    expect((await pool.query('SELECT 1 FROM orders')).rowCount).toBe(0)
+  })
+
+  it('без подписки магазина товар не купить', async () => {
+    await addToCart(buyer, tech.product)
+    await pool.query("UPDATE subscriptions SET ends_at = now() - interval '1 minute', starts_at = now() - interval '2 days'")
+    expect((await checkout(buyer, [[tech, 'delivery']], 115)).body.error.code).toBe('EMPTY_CART')
+  })
+
+  it('последний товар не купят двое одновременно', async () => {
+    await addToCart(buyer, tech.product)
+    await addToCart(other, tech.product)
+    const results = await Promise.all([checkout(buyer, [[tech, 'delivery']], 115), checkout(other, [[tech, 'delivery']], 115)])
+    expect(results.map((r) => r.status).sort()).toEqual([201, 409])
+    expect(results.find((r) => r.status === 409)?.body.error.code).toBe('OUT_OF_STOCK')
+    expect(await stock(tech)).toBe(0)
+  })
+
+  it('двойное нажатие и повтор оплаты ничего не удваивают', async () => {
+    await addToCart(buyer, food.product)
+    const key = randomUUID()
+    const [first, second] = await Promise.all([
+      checkout(buyer, [[food, 'pickup']], 10.1, key),
+      checkout(buyer, [[food, 'pickup']], 10.1, key),
+    ])
+    expect(first.body.data.checkoutId).toBe(second.body.data.checkoutId)
+    expect(await stock(food)).toBe(4)
+    const id = first.body.data.checkoutId as string
+    await Promise.all([post(`/checkout/${id}/test-pay`, buyer), post(`/checkout/${id}/test-pay`, buyer)])
+    await post(`/checkout/${id}/test-pay`, buyer).expect(200)
+    expect((await pool.query("SELECT 1 FROM notifications WHERE type = 'order.new'")).rowCount).toBe(1)
+    expect((await pool.query('SELECT 1 FROM payments')).rowCount).toBe(1)
+  })
+
+  it('неоплаченный резерв возвращает товар на склад', async () => {
+    await addToCart(buyer, tech.product)
+    await checkout(buyer, [[tech, 'delivery']], 115).expect(201)
+    await pool.query("UPDATE checkouts SET expires_at = now() - interval '1 second'")
+    await createOrderServices(deps).orders.sweep()
+    await createOrderServices(deps).orders.sweep()
+    expect(await stock(tech)).toBe(1)
+    expect(await orders(buyer)).toEqual([])
+  })
+
+  it('оплата после конца резерва проходит, если товар есть, иначе деньги возвращаются', async () => {
+    await addToCart(buyer, tech.product)
+    const id = (await checkout(buyer, [[tech, 'delivery']], 115).expect(201)).body.data.checkoutId as string
+    await pool.query("UPDATE checkouts SET expires_at = now() - interval '1 second'")
+    await createOrderServices(deps).orders.sweep()
+    await paidOrder(tech, other) // последний товар забрал другой
+
+    const late = await post(`/checkout/${id}/test-pay`, buyer).expect(200)
+    expect(late.body.data.status).toBe('refund_required')
+    expect((await orders(buyer))[0]).toMatchObject({ status: 'refunded' })
+    expect((await pool.query('SELECT amount, status FROM refunds')).rows).toEqual([{ amount: '115.00', status: 'done' }])
+    expect(await stock(tech)).toBe(0)
+  })
+
+  it('в production тестовой оплаты нет', async () => {
+    const live = createApp({ ...deps, production: true })
+    const cookie = `__Host-sid=${await createSessions(redis).create(buyer.id)}`
+    await addToCart(buyer, food.product)
+    const refused = await request(live)
+      .post('/api/v1/checkout')
+      .set('Origin', ORIGIN)
+      .set('Cookie', cookie)
+      .send({ key: randomUUID(), choices: [{ shopId: food.id, type: 'pickup' }], contact, expectedTotal: 10.1 })
+    expect(refused.status).toBe(503)
+    const button = await request(live).post('/api/v1/checkout/1/test-pay').set('Origin', ORIGIN).set('Cookie', cookie)
+    expect(button.status).toBe(404)
+    expect(await stock(food)).toBe(5)
+  })
+})
+
+describe('доступ', () => {
+  it('чужие платежи и заказы не видны и не меняются', async () => {
+    const { id, checkoutId } = await paidOrder(food)
+    for (const path of [`/orders/${id}`, `/checkout/${checkoutId}`]) {
+      expect((await get(path)).status, path).toBe(401)
+      expect((await get(path, other)).status, path).toBe(404)
+    }
+    expect((await post(`/orders/${id}/cancel`, other)).status).toBe(404)
+    expect((await post(`/checkout/${checkoutId}/test-pay`, other)).status).toBe(404)
+    for (const action of ['confirm', 'arrived', 'cancel', 'deliver']) {
+      const path = `/seller/orders/${id}/${action}`
+      const body = action === 'cancel' ? { reason: 'нет' } : { code: '000000' }
+      expect((await post(path, buyer, body)).status, action).toBe(403)
+      expect((await post(path, tech.owner, body)).status, action).toBe(404)
+    }
+    expect(await sellerOrders(tech)).toEqual([])
+    expect((await orders(buyer))[0]?.status).toBe('paid')
+  })
+})
+
+describe('получение по QR и коду', () => {
+  it('QR есть только у покупателя, чужой магазин и повтор не принимаются', async () => {
+    const { id } = await paidOrder(food)
+    expect(await receiptOf(id)).toBeNull()
+    await confirm(food, id)
+    const receipt = await receiptOf(id)
+    expect(receipt?.qr).toMatch(/^bz1\./)
+    const seller = await get('/seller/orders', food.owner)
+    expect(JSON.stringify(seller.body)).not.toContain(receipt?.qr)
+    expect(JSON.stringify(seller.body)).not.toContain(`"${receipt?.code}"`)
+
+    const scan = (shop: Shop, token: string) => post('/seller/orders/scan', shop.owner, { token })
+    expect((await scan(tech, receipt?.qr ?? '')).body.error.code).toBe('BAD_QR')
+    expect((await scan(food, `bz1.${id}.${'a'.repeat(32)}`)).body.error.code).toBe('BAD_QR')
+    expect((await post('/seller/orders/scan', buyer, { token: receipt?.qr })).status).toBe(403)
+
+    const results = await Promise.all([scan(food, receipt?.qr ?? ''), scan(food, receipt?.qr ?? '')])
+    expect(results.map((r) => r.status).sort()).toEqual([200, 409])
+    expect((await orders(buyer))[0]).toMatchObject({ status: 'delivered', receipt: null })
+    expect((await scan(food, receipt?.qr ?? '')).body.error.code).toBe('ALREADY_USED')
+    const byCode = await post(`/seller/orders/${id}/deliver`, food.owner, { code: receipt?.code })
+    expect(byCode.body.error.code).toBe('ALREADY_USED')
+  })
+
+  it('пять неверных кодов блокируют код, QR остаётся', async () => {
+    const { id } = await paidOrder(food)
+    await confirm(food, id)
+    const receipt = await receiptOf(id)
+    const wrong = receipt?.code === '000000' ? '000001' : '000000'
+    const enter = (code?: string) => post(`/seller/orders/${id}/deliver`, food.owner, { code })
+    for (let i = 0; i < 5; i += 1) expect((await enter(wrong)).body.error.code).toBe('BAD_CODE')
+    expect((await enter(receipt?.code)).status).toBe(429)
+    expect((await receiptOf(id))?.codeLocked).toBe(true)
+    expect((await post('/seller/orders/scan', food.owner, { token: receipt?.qr })).status).toBe(200)
+  })
+
+  it('верный код отмечает доставку, до подтверждения ничего не принимается', async () => {
+    const { id } = await paidOrder(food)
+    const early = await post(`/seller/orders/${id}/deliver`, food.owner, { code: '123456' })
+    expect(early.body.error.code).toBe('WRONG_STATE')
+    await confirm(food, id)
+    await post(`/seller/orders/${id}/deliver`, food.owner, { code: (await receiptOf(id))?.code }).expect(204)
+    expect((await orders(buyer))[0]?.status).toBe('delivered')
+  })
+})
+
+describe('отмена и сроки', () => {
+  it('покупатель отменяет только до подтверждения: возврат и остаток', async () => {
+    const first = await paidOrder(tech)
+    await post(`/orders/${first.id}/cancel`, buyer).expect(204)
+    expect((await post(`/orders/${first.id}/cancel`, buyer)).status).toBe(409)
+    expect(await stock(tech)).toBe(1)
+    expect((await pool.query('SELECT amount, status FROM refunds')).rows).toEqual([{ amount: '115.00', status: 'done' }])
+    const second = await paidOrder(tech)
+    await confirm(tech, second.id)
+    expect((await post(`/orders/${second.id}/cancel`, buyer)).status).toBe(409)
+  })
+
+  it('отмена одного магазина не трогает другой', async () => {
+    await addToCart(buyer, food.product)
+    await addToCart(buyer, tech.product)
+    const id = (
+      await checkout(
+        buyer,
+        [
+          [food, 'pickup'],
+          [tech, 'delivery'],
+        ],
+        125.1,
+      ).expect(201)
+    ).body.data.checkoutId as string
+    await post(`/checkout/${id}/test-pay`, buyer).expect(200)
+    const techOrder = (await sellerOrders(tech))[0]?.id ?? ''
+    await post(`/seller/orders/${techOrder}/cancel`, tech.owner, { reason: 'Закончился' }).expect(204)
+    expect((await orders(buyer)).map((o) => [o.shopName, o.status, o.refunded])).toEqual([
+      ['Техника', 'refunded', true],
+      ['Еда', 'paid', false],
+    ])
+    expect([await stock(food), await stock(tech)]).toEqual([4, 1])
+  })
+
+  it('24 часа на подтверждение и 3 дня на доставку, иначе отмена и возврат', async () => {
+    const unconfirmed = await paidOrder(tech)
+    const slow = await paidOrder(food)
+    await confirm(food, slow.id)
+    const { rows } = await pool.query(
+      'SELECT extract(epoch FROM confirm_deadline - created_at)::int / 3600 AS hours, extract(epoch FROM deliver_deadline - now()) AS left FROM orders WHERE id = $1',
+      [slow.id],
+    )
+    expect(rows[0].hours).toBe(24)
+    expect(Math.round(Number(rows[0].left) / 86_400)).toBe(3)
+
+    await createOrderServices(deps).orders.sweep()
+    expect((await orders(buyer)).map((o) => o.status)).toEqual(['processing', 'paid'])
+    await pool.query("UPDATE orders SET confirm_deadline = now() - interval '1 second', deliver_deadline = now() - interval '1 second'")
+    expect((await post(`/seller/orders/${unconfirmed.id}/confirm`, tech.owner)).status).toBe(409)
+    await createOrderServices(deps).orders.sweep()
+    await createOrderServices(deps).orders.sweep()
+    expect((await orders(buyer)).map((o) => o.status)).toEqual(['refunded', 'refunded'])
+    expect([await stock(food), await stock(tech)]).toEqual([5, 1])
+    expect((await pool.query('SELECT 1 FROM refunds')).rowCount).toBe(2)
+  })
+})
+
+describe('уведомления', () => {
+  const endpoint = (name: string) => ({ endpoint: `https://fcm.googleapis.com/fcm/send/${name}`, keys: { p256dh: 'p', auth: 'a' } })
+  const subscribe = (who: Person, body: object) =>
+    request(app).put('/api/v1/me/push').set('Origin', ORIGIN).set('Cookie', who.cookie).send(body)
+  const dispatch = () => createOrderServices(deps).dispatch()
+
+  it('без push о новом заказе и курьере приходит SMS, о прочем — нет', async () => {
+    const { id } = await paidOrder(food)
+    await dispatch()
+    expect(sms.map((m) => m.text)).toEqual([expect.stringContaining(`Новый заказ №${id}`)])
+    await confirm(food, id)
+    await dispatch()
+    expect(sms).toHaveLength(1)
+    await post(`/seller/orders/${id}/arrived`, food.owner).expect(204)
+    expect((await post(`/seller/orders/${id}/arrived`, food.owner)).status).toBe(409)
+    await dispatch()
+    await dispatch()
+    expect(sms.map((m) => m.text)).toEqual([expect.any(String), expect.stringContaining('на месте')])
+    const list = await get('/me/notifications', buyer)
+    expect((list.body.data.items as { type: string }[]).map((n) => n.type)).toEqual(['order.arrived', 'order.confirmed'])
+  })
+
+  it('с push SMS не отправляется, мёртвая подписка удаляется', async () => {
+    await subscribe(food.owner, endpoint('phone')).expect(204)
+    await subscribe(food.owner, endpoint('gone')).expect(204)
+    await paidOrder(food)
+    await dispatch()
+    expect(sms).toEqual([])
+    expect(pushed.map((p) => p.endpoint)).toEqual(['https://fcm.googleapis.com/fcm/send/phone'])
+    expect((await pool.query('SELECT 1 FROM push_subscriptions')).rowCount).toBe(1)
+  })
+
+  it('чужой адрес не принимается, чужую подписку не удалить, гостю закрыто', async () => {
+    for (const url of ['https://localhost/x', 'http://fcm.googleapis.com/x', 'https://evil-fcm.googleapis.com.attacker.tj/x'])
+      expect((await subscribe(buyer, { ...endpoint('a'), endpoint: url })).status, url).toBe(422)
+    await subscribe(buyer, endpoint('mine')).expect(204)
+    await request(app)
+      .delete('/api/v1/me/push')
+      .set('Origin', ORIGIN)
+      .set('Cookie', other.cookie)
+      .send({ endpoint: endpoint('mine').endpoint })
+    expect((await pool.query('SELECT 1 FROM push_subscriptions')).rowCount).toBe(1)
+    expect((await get('/me/push/key')).status).toBe(401)
+    await post('/me/push/test', buyer).expect(204)
+    expect((await post('/me/push/test', other)).status).toBe(502)
+  })
+})
+
+describe('доставка магазина', () => {
+  it('по умолчанию бесплатно, меняет только свой магазин', async () => {
+    const save = (who: Person, body: object) =>
+      request(app).put('/api/v1/seller/delivery').set('Origin', ORIGIN).set('Cookie', who.cookie).send(body)
+    await save(food.owner, { selfDelivery: true, price: '', areas: '', pickup: false }).expect(204)
+    expect((await get('/seller/delivery', food.owner)).body.data).toEqual({ selfDelivery: true, price: '', areas: '', pickup: false })
+    await save(food.owner, { selfDelivery: true, price: '12,5', areas: 'Сино', pickup: true }).expect(204)
+    await addToCart(buyer, food.product)
+    const preview = checkoutPreviewSchema.parse((await get('/checkout/preview', buyer)).body.data)
+    expect(preview.shops[0]?.options).toEqual([
+      { type: 'delivery', price: 12.5, areas: 'Сино' },
+      { type: 'pickup', price: 0, areas: '' },
+    ])
+    expect((await get('/seller/delivery', tech.owner)).body.data.price).toBe('15')
+    expect((await save(food.owner, { selfDelivery: false, price: '', areas: '', pickup: false })).status).toBe(422)
+    expect((await save(buyer, { selfDelivery: false, price: '', areas: '', pickup: true })).status).toBe(403)
+  })
+})

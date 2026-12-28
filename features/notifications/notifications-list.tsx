@@ -1,6 +1,6 @@
 'use client'
 
-import { notificationSchema, pageSchema, type Notification } from '@bozor/shared'
+import { notificationMessage, notificationSchema, pageSchema } from '@bozor/shared'
 import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import Link from 'next/link'
 import { BusyButton } from '@/components/busy'
@@ -10,11 +10,6 @@ import { FormError } from '@/features/auth/auth-card'
 import { secondary, surface } from '@/lib/styles'
 
 const key = ['notifications'] as const
-
-const text = ({ type, payload }: Notification) =>
-  type === 'application.approved'
-    ? `Магазин «${payload.shopName}» одобрен. Теперь у вас есть кабинет продавца.`
-    : `Заявка на магазин «${payload.shopName}» отклонена. Причина: ${payload.reason}`
 
 export function NotificationsList() {
   const client = useQueryClient()
@@ -49,12 +44,15 @@ export function NotificationsList() {
       ) : items.length === 0 ? (
         <Empty>Уведомлений нет</Empty>
       ) : (
-        items.map((item) => (
-          <Link key={item.id} href="/profile/shop" className={`${surface} block p-4 ${item.read ? '' : 'border-brand'}`}>
-            <p className={`text-sm break-words ${item.read ? '' : 'font-bold'}`}>{text(item)}</p>
-            <p className="mt-1 text-xs text-muted">{new Date(item.createdAt).toLocaleString('ru-RU')}</p>
-          </Link>
-        ))
+        items.map((item) => {
+          const { text, url } = notificationMessage(item.type, item.payload)
+          return (
+            <Link key={item.id} href={url} className={`${surface} block p-4 ${item.read ? '' : 'border-brand'}`}>
+              <p className={`text-sm break-words ${item.read ? '' : 'font-bold'}`}>{text}</p>
+              <p className="mt-1 text-xs text-muted">{new Date(item.createdAt).toLocaleString('ru-RU')}</p>
+            </Link>
+          )
+        })
       )}
       {list.hasNextPage && (
         <BusyButton className={secondary} busy={list.isFetchingNextPage} onClick={() => list.fetchNextPage()}>

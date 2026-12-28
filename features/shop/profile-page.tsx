@@ -1,6 +1,7 @@
 import Link from 'next/link'
 import { ProfileCard, RoleLinks, SellerPromo } from '@/features/auth/profile-card'
-import { secondary, surface } from '@/lib/styles'
+import { PushSettings } from '@/features/push/push-settings'
+import { secondary } from '@/lib/styles'
 
 export function ProfilePage() {
   return (
@@ -10,6 +11,7 @@ export function ProfilePage() {
       <SellerPromo />
       <div className="mb-4 flex flex-wrap gap-2">
         {[
+          ['/orders', 'Мои заказы'],
           ['/favorites', 'Избранное'],
           ['/chats', 'Чаты'],
           ['/cart', 'Корзина'],
@@ -19,7 +21,7 @@ export function ProfilePage() {
           </Link>
         ))}
       </div>
-      <p className={`${surface} p-5 text-muted`}>Заказов пока нет.</p>
+      <PushSettings />
       <RoleLinks />
     </>
   )

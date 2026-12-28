@@ -119,8 +119,17 @@ export type Shop = z.infer<typeof shopSchema>
 
 export const notificationSchema = z.object({
   id: idSchema,
-  type: z.enum(['application.approved', 'application.rejected']),
-  payload: z.object({ shopName: z.string(), reason: z.string().optional() }),
+  type: z.enum([
+    'application.approved',
+    'application.rejected',
+    'order.new',
+    'order.confirmed',
+    'order.arrived',
+    'order.delivered',
+    'order.cancelled',
+    'order.refunded',
+  ]),
+  payload: z.object({ shopName: z.string(), reason: z.string().optional(), orderId: z.string().optional() }),
   read: z.boolean(),
   createdAt: z.string(),
 })
@@ -294,3 +303,148 @@ export type CartItem = z.infer<typeof cartItemSchema>
 export const cartSchema = z.array(cartItemSchema)
 export const cartQtySchema = z.object({ qty: z.number().int().min(1).max(QTY_MAX) })
 export const favoritesSchema = z.array(productCardSchema)
+
+// ── Заказы ──────────────────────────────────────────────────────
+export const RESERVE_MINUTES = 30
+export const CONFIRM_HOURS = 24
+export const DELIVERY_DAYS = 3
+export const CODE_TRIES = 5
+
+export const orderStatusSchema = z.enum(['awaiting_payment', 'paid', 'processing', 'shipped', 'delivered', 'cancelled', 'refunded'])
+export type OrderStatus = z.infer<typeof orderStatusSchema>
+export const deliveryTypeSchema = z.enum(['delivery', 'pickup'])
+export type DeliveryType = z.infer<typeof deliveryTypeSchema>
+
+// Настройки доставки задаёт магазин. Пустая цена — бесплатно.
+export const deliveryInputSchema = z
+  .object({
+    selfDelivery: z.boolean(),
+    price: z.string().regex(/^$|^\d{1,6}([.,]\d{1,2})?$/, 'Цена числом, например 15'),
+    areas: z.string().trim().max(300, 'Не больше 300 символов'),
+    pickup: z.boolean(),
+  })
+  .refine((value) => value.selfDelivery || value.pickup, { path: ['pickup'], message: 'Выберите доставку или самовывоз' })
+export type DeliveryInput = z.infer<typeof deliveryInputSchema>
+
+export const contactSchema = z.object({
+  name: nameSchema,
+  phone: phoneInputSchema,
+  address: z.string().trim().max(300, 'Не больше 300 символов'),
+})
+
+export const checkoutInputSchema = z.object({
+  // Повторная отправка той же формы не создаёт второй заказ.
+  key: z.uuid(),
+  choices: z
+    .array(z.object({ shopId: idSchema, type: deliveryTypeSchema }))
+    .min(1)
+    .max(CART_LIMIT),
+  contact: contactSchema,
+  // Сумма, которую видел покупатель: если цены изменились, заказ не создаётся.
+  expectedTotal: z.number().nonnegative(),
+})
+export type CheckoutInput = z.infer<typeof checkoutInputSchema>
+
+const orderItemSchema = z.object({ productId: idSchema, title: z.string(), price: z.number(), qty: z.number().int() })
+
+export const checkoutPreviewSchema = z.object({
+  shops: z.array(
+    z.object({
+      shopId: idSchema,
+      shopName: z.string(),
+      pickupAddress: z.string(),
+      items: z.array(orderItemSchema.extend({ available: z.number().int().nullable() })),
+      subtotal: z.number(),
+      options: z.array(z.object({ type: deliveryTypeSchema, price: z.number(), areas: z.string() })),
+    }),
+  ),
+})
+export type CheckoutPreview = z.infer<typeof checkoutPreviewSchema>
+
+export const paymentSchema = z.object({
+  checkoutId: idSchema,
+  total: z.number(),
+  status: z.enum(['pending', 'paid', 'expired', 'refund_required', 'refunded']),
+  expiresAt: z.string(),
+  test: z.boolean(),
+})
+export type Payment = z.infer<typeof paymentSchema>
+
+const orderBase = {
+  id: idSchema,
+  status: orderStatusSchema,
+  items: z.array(orderItemSchema),
+  subtotal: z.number(),
+  deliveryPrice: z.number(),
+  total: z.number(),
+  deliveryType: deliveryTypeSchema,
+  createdAt: z.string(),
+  confirmDeadline: z.string().nullable(),
+  deliverDeadline: z.string().nullable(),
+  arrivedAt: z.string().nullable(),
+  cancelReason: z.string().nullable(),
+}
+
+export const buyerOrderSchema = z.object({
+  ...orderBase,
+  shopName: z.string(),
+  shopSlug: z.string(),
+  shopAddress: z.string(),
+  shopPhone: z.string(),
+  checkoutId: idSchema,
+  refunded: z.boolean(),
+  // Есть только пока заказ ждёт получения.
+  receipt: z.object({ qr: z.string(), code: z.string(), codeLocked: z.boolean() }).nullable(),
+})
+export type BuyerOrder = z.infer<typeof buyerOrderSchema>
+
+// Продавец не получает ни QR, ни код: их показывает только покупатель.
+export const sellerOrderSchema = z.object({
+  ...orderBase,
+  contact: z.object({ name: z.string(), phone: z.string(), address: z.string() }),
+  codeTriesLeft: z.number().int(),
+})
+export type SellerOrder = z.infer<typeof sellerOrderSchema>
+
+export const deliverByQrSchema = z.object({ token: z.string().min(1).max(200) })
+export const deliverByCodeSchema = z.object({ code: smsCodeSchema })
+export const cancelSchema = z.object({ reason: z.string().trim().min(1, 'Напишите причину').max(300, 'Не больше 300 символов') })
+
+// Сервер сам ходит по этому адресу, поэтому принимаются только известные службы push.
+const PUSH_HOSTS = ['fcm.googleapis.com', 'push.services.mozilla.com', 'push.apple.com', 'notify.windows.com']
+export const pushSubscriptionSchema = z.object({
+  endpoint: z
+    .url({ protocol: /^https$/ })
+    .max(1000)
+    .refine((value) => {
+      const host = new URL(value).hostname
+      return PUSH_HOSTS.some((allowed) => host === allowed || host.endsWith(`.${allowed}`))
+    }, 'Неизвестная служба уведомлений'),
+  keys: z.object({ p256dh: z.string().min(1).max(200), auth: z.string().min(1).max(100) }),
+})
+export type PushSubscriptionInput = z.infer<typeof pushSubscriptionSchema>
+
+// Один текст для центра уведомлений, push и SMS.
+export function notificationMessage(type: Notification['type'], payload: Notification['payload']): { text: string; url: string } {
+  const { shopName, reason, orderId } = payload
+  const order = orderId ? `/orders/${orderId}` : '/orders'
+  const because = reason ? ` Причина: ${reason}` : ''
+  switch (type) {
+    case 'application.approved':
+      return { text: `Магазин «${shopName}» одобрен. Теперь у вас есть кабинет продавца.`, url: '/profile/shop' }
+    case 'application.rejected':
+      return { text: `Заявка на магазин «${shopName}» отклонена.${because}`, url: '/profile/shop' }
+    case 'order.new':
+      return { text: `Новый заказ №${orderId}. Подтвердите его в течение ${CONFIRM_HOURS} часов.`, url: '/seller/orders' }
+    case 'order.confirmed':
+      return { text: `Магазин «${shopName}» подтвердил заказ №${orderId}.`, url: order }
+    case 'order.arrived':
+      return { text: `Курьер магазина «${shopName}» на месте. Заказ №${orderId}.`, url: order }
+    case 'order.delivered':
+      return { text: `Заказ №${orderId} получен. Спасибо за покупку!`, url: order }
+    case 'order.cancelled':
+      return { text: `Заказ №${orderId} отменён.${because}`, url: '/seller/orders' }
+    case 'order.refunded':
+      return { text: `Заказ №${orderId} отменён, деньги возвращаются.${because}`, url: order }
+  }
+}

@@ -13,10 +13,17 @@ const envSchema = z
     OSONSMS_LOGIN: optional,
     OSONSMS_TOKEN: optional,
     OSONSMS_SENDER: optional,
+    VAPID_PUBLIC_KEY: optional,
+    VAPID_PRIVATE_KEY: optional,
+    VAPID_SUBJECT: optional,
     TRUST_PROXY: optional,
     UPLOAD_DIR: optional.transform((value) => value ?? 'uploads'),
   })
   .superRefine((env, ctx) => {
+    const push = [env.VAPID_PUBLIC_KEY, env.VAPID_PRIVATE_KEY, env.VAPID_SUBJECT].filter(Boolean).length
+    if (push !== 0 && push !== 3) {
+      ctx.addIssue({ code: 'custom', path: ['VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, VAPID_SUBJECT'], message: 'нужны все три' })
+    }
     const sms = [env.OSONSMS_LOGIN, env.OSONSMS_TOKEN, env.OSONSMS_SENDER]
     const filled = sms.filter(Boolean).length
     if (filled !== 3 && (filled !== 0 || env.NODE_ENV === 'production')) {

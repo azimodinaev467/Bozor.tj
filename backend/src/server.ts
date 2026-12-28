@@ -1,9 +1,11 @@
 import { resolve } from 'node:path'
 import { pino } from 'pino'
-import { createApp } from './app'
+import { createApp, createOrderServices } from './app'
+import { every } from './jobs'
 import { loadEnv } from './config/env'
 import { createPool } from './db/pool'
 import { createRedis } from './db/redis'
+import { createWebPushSender } from './modules/push/push.sender'
 import { createOsonSmsSender } from './modules/sms/osonsms.sender'
 import { createConsoleSender } from './modules/sms/sms.sender'
 
@@ -18,7 +20,12 @@ const sms =
     ? createOsonSmsSender({ login: env.OSONSMS_LOGIN, token: env.OSONSMS_TOKEN, from: env.OSONSMS_SENDER })
     : createConsoleSender(logger)
 
-const app = createApp({
+const push =
+  env.VAPID_PUBLIC_KEY && env.VAPID_PRIVATE_KEY && env.VAPID_SUBJECT
+    ? createWebPushSender({ publicKey: env.VAPID_PUBLIC_KEY, privateKey: env.VAPID_PRIVATE_KEY, subject: env.VAPID_SUBJECT })
+    : null
+
+const deps = {
   pool,
   redis,
   sms,
@@ -28,16 +35,26 @@ const app = createApp({
   production: env.NODE_ENV === 'production',
   trustProxy: env.TRUST_PROXY,
   uploadDir: resolve(env.UPLOAD_DIR),
-})
+  push,
+}
+const app = createApp(deps)
 const server = app.listen(env.PORT, (error) => {
   if (error) throw error
   logger.info(`API слушает порт ${env.PORT}`)
 })
 
+const { orders, dispatch } = createOrderServices(deps)
+const jobs = [
+  every(3_000, 'уведомления', dispatch, logger),
+  // Просроченные резервы и заказы.
+  every(60_000, 'сроки заказов', () => orders.sweep(), logger),
+]
+
 let stopping = false
 function shutdown(signal: string) {
   if (stopping) return
   stopping = true
+  for (const stop of jobs) stop()
   logger.info({ signal }, 'остановка')
   setTimeout(() => process.exit(1), 10_000).unref()
   server.close(async () => {

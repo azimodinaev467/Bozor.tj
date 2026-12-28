@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import { PushBanner } from '@/features/push/push-banner'
 import { wrap } from '@/lib/styles'
 import { BottomNav } from './bottom-nav'
 import { ShopHeader } from './shop-header'
@@ -14,6 +15,7 @@ export function ShopFrame({ children, query, home = false }: { children: ReactNo
         {children}
       </main>
       <BottomNav />
+      <PushBanner />
       <footer className="hidden border-t border-line py-6 text-center text-sm text-muted lg:block">
         © Bozor.tj · Маркетплейс Таджикистана
       </footer>

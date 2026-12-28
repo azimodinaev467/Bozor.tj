@@ -4,6 +4,7 @@ import { apiErrorSchema, userSchema, type User } from '@bozor/shared'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { shrinkPhoto } from '@/lib/image'
+import { forgetDevice } from '@/features/push/device'
 import { meKey } from '@/lib/query-keys'
 
 export class ApiRequestError extends Error {
@@ -109,7 +110,11 @@ export function useSetAvatar() {
 export function useLogout() {
   const client = useQueryClient()
   return useMutation({
-    mutationFn: () => api('/auth/logout', {}),
+    mutationFn: async () => {
+      await api('/auth/logout', {})
+      // Заказы этого аккаунта не должны приходить на устройство после выхода.
+      await forgetDevice().catch(() => undefined)
+    },
     onSuccess: () => {
       client.clear()
       window.location.assign('/')

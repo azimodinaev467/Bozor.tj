@@ -335,6 +335,136 @@ paths:
       security: [{ session: [] }]
       responses:
         '204': { description: Готово }
+  /api/v1/checkout/preview:
+    get:
+      summary: Корзина по магазинам со способами получения и ценами
+      security: [{ session: [] }]
+      responses:
+        '200': { description: Готово }
+  /api/v1/checkout:
+    post:
+      summary: Создать платёж и заказ на каждый магазин, товар резервируется на 30 минут
+      security: [{ session: [] }]
+      responses:
+        '201': { description: Платёж }
+        '409': { description: Нет в наличии или изменилась цена }
+  /api/v1/checkout/{id}:
+    get:
+      summary: Состояние своего платежа
+      security: [{ session: [] }]
+      responses:
+        '200': { description: Готово }
+        '404': { description: Нет или чужой }
+  /api/v1/checkout/{id}/test-pay:
+    post:
+      summary: Тестовая оплата (в production адреса нет)
+      security: [{ session: [] }]
+      responses:
+        '200': { description: Готово }
+  /api/v1/checkout/{id}/test-fail:
+    post:
+      summary: Тестовый отказ от оплаты (в production адреса нет)
+      security: [{ session: [] }]
+      responses:
+        '200': { description: Готово }
+  /api/v1/orders:
+    get:
+      summary: Свои заказы (cursor)
+      security: [{ session: [] }]
+      responses:
+        '200': { description: Готово }
+  /api/v1/orders/{id}:
+    get:
+      summary: Свой заказ. QR и код есть, пока заказ подтверждён и не получен
+      security: [{ session: [] }]
+      responses:
+        '200': { description: Готово }
+        '404': { description: Нет или чужой }
+  /api/v1/orders/{id}/cancel:
+    post:
+      summary: Отменить до подтверждения магазином, деньги возвращаются
+      security: [{ session: [] }]
+      responses:
+        '204': { description: Готово }
+        '409': { description: Уже подтверждён }
+  /api/v1/seller/orders:
+    get:
+      summary: Оплаченные заказы своего магазина (cursor)
+      security: [{ session: [] }]
+      responses:
+        '200': { description: Готово }
+  /api/v1/seller/orders/scan:
+    post:
+      summary: Отметить доставку по QR покупателя
+      security: [{ session: [] }]
+      responses:
+        '200': { description: Готово }
+        '409': { description: QR уже использован }
+        '422': { description: QR не от вашего заказа }
+  /api/v1/seller/orders/{id}/confirm:
+    post:
+      summary: Подтвердить (в течение 24 часов)
+      security: [{ session: [] }]
+      responses:
+        '204': { description: Готово }
+        '409': { description: Уже нельзя }
+  /api/v1/seller/orders/{id}/cancel:
+    post:
+      summary: Отклонить или отменить с причиной, деньги возвращаются
+      security: [{ session: [] }]
+      responses:
+        '204': { description: Готово }
+        '409': { description: Уже нельзя }
+  /api/v1/seller/orders/{id}/arrived:
+    post:
+      summary: Курьер на месте (не чаще раза в 10 минут)
+      security: [{ session: [] }]
+      responses:
+        '204': { description: Готово }
+        '409': { description: Нельзя }
+  /api/v1/seller/orders/{id}/deliver:
+    post:
+      summary: Отметить доставку по запасному коду
+      security: [{ session: [] }]
+      responses:
+        '204': { description: Готово }
+        '422': { description: Неверный код }
+        '429': { description: Попытки закончились }
+  /api/v1/seller/delivery:
+    get:
+      summary: Настройки получения заказов
+      security: [{ session: [] }]
+      responses:
+        '200': { description: Готово }
+    put:
+      summary: Сохранить доставку, цену, районы и самовывоз
+      security: [{ session: [] }]
+      responses:
+        '204': { description: Готово }
+  /api/v1/me/push/key:
+    get:
+      summary: Открытый ключ push (null, если уведомления не настроены)
+      security: [{ session: [] }]
+      responses:
+        '200': { description: Готово }
+  /api/v1/me/push:
+    put:
+      summary: Подписать устройство
+      security: [{ session: [] }]
+      responses:
+        '204': { description: Готово }
+    delete:
+      summary: Отписать устройство
+      security: [{ session: [] }]
+      responses:
+        '204': { description: Готово }
+  /api/v1/me/push/test:
+    post:
+      summary: Проверочное уведомление (5 в минуту)
+      security: [{ session: [] }]
+      responses:
+        '204': { description: Готово }
+        '502': { description: Не отправилось }
 components:
   securitySchemes:
     session: { type: apiKey, in: cookie, name: sid, description: 'В production имя __Host-sid' }

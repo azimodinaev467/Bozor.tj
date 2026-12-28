@@ -9,6 +9,7 @@ import { secondary, wrap, surface } from '@/lib/styles'
 import { panelNav } from '@/features/demo/seed'
 import { useStore } from '@/features/demo/store'
 import { SharedModals } from '@/features/demo/shared-modals'
+import { PushReminder } from '@/features/push/push-reminder'
 import { AdminShops } from '@/features/sellers/admin-shops'
 import { useLogout } from '@/features/auth/api'
 import { PanelBody } from '@/features/panel/panel-body'
@@ -100,7 +101,10 @@ export function Panel({ admin }: { admin: boolean }) {
             <h1 className="mt-1 text-3xl font-extrabold tracking-tight sm:text-4xl">{section}</h1>
           </div>
           {!admin ? (
-            <SellerHome key={visit} shop={shop} section={section} open={openSection} />
+            <div className="grid gap-4">
+              <PushReminder />
+              <SellerHome key={visit} shop={shop} section={section} open={openSection} />
+            </div>
           ) : section === 'Заявки' ? (
             <AdminApplications />
           ) : section === 'Подписки' ? (

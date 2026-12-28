@@ -25,6 +25,7 @@ describe('удаление категорий', () => {
   })
 
   it('категория с магазином не удаляется молча', async () => {
+    migrate('down') // заказы и push
     migrate('down') // фото профиля
     migrate('down') // категории возвращаются
     const user = await pool.query("INSERT INTO users (name, phone, password_hash) VALUES ('Тест', '992900000001', 'x') RETURNING id")

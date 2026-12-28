@@ -1,6 +1,7 @@
 'use client'
 
 import Link from 'next/link'
+import { BusyButton } from '@/components/busy'
 import { primary, secondary, surface } from '@/lib/styles'
 import { useLogout, useMe } from './api'
 
@@ -19,9 +20,9 @@ export function ProfileCard() {
           Повторить
         </button>
       ) : user ? (
-        <button className={secondary} disabled={logout.isPending} onClick={() => logout.mutate()}>
+        <BusyButton className={secondary} busy={logout.isPending || logout.isSuccess} onClick={() => logout.mutate()}>
           {logout.isError ? 'Не вышло, повторить' : 'Выйти'}
-        </button>
+        </BusyButton>
       ) : (
         !me.isPending && (
           <>

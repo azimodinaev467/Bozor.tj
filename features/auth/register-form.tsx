@@ -4,6 +4,7 @@ import { nameSchema, passwordSchema, phoneInputSchema, registerSchema } from '@b
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useMutation } from '@tanstack/react-query'
 import Link from 'next/link'
+import { BusyButton } from '@/components/busy'
 import { useForm } from 'react-hook-form'
 import { primary, secondary } from '@/lib/styles'
 import { api } from './api'
@@ -65,14 +66,24 @@ export function RegisterForm({ next }: { next: string }) {
             {...register('code')}
           />
         )}
-        <FormError error={create.error ?? code.send.error} />
-        <button className={primary} disabled={create.isPending || create.isSuccess || code.send.isPending}>
+        <FormError
+          error={create.error ?? code.send.error}
+          retry={() => {
+            if (create.error) create.mutate(create.variables)
+            else if (code.send.variables) code.send.mutate(code.send.variables)
+          }}
+        />
+        <BusyButton
+          className={primary}
+          busy={create.isPending || create.isSuccess || (!code.sent && code.send.isPending)}
+          disabled={code.send.isPending}
+        >
           {code.sent ? 'Зарегистрироваться' : 'Получить код'}
-        </button>
+        </BusyButton>
         {code.sent && (
-          <button type="button" className={secondary} disabled={code.left > 0 || code.send.isPending} onClick={requestCode}>
+          <BusyButton type="button" className={secondary} busy={code.send.isPending} disabled={code.left > 0} onClick={requestCode}>
             {code.left > 0 ? `Отправить снова через ${code.left} с` : 'Отправить код снова'}
-          </button>
+          </BusyButton>
         )}
       </form>
       <p className="text-sm text-muted">

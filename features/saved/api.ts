@@ -2,7 +2,7 @@
 
 import { cartSchema, favoritesSchema, type CartItem, type ProductCard } from '@bozor/shared'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { api, useMe } from '@/features/auth/api'
+import { api, isConnectionError, useMe } from '@/features/auth/api'
 import { useNotify } from '@/features/shop/notice'
 import { cartKey, favoritesKey } from '@/lib/query-keys'
 
@@ -68,7 +68,7 @@ function useOptimistic<T extends { id: string }, V extends { product: ProductCar
 ) {
   const client = useQueryClient()
   const notify = useNotify()
-  return useMutation({
+  const mutation = useMutation({
     mutationKey: key,
     scope: { id: key[0] }, // запросы идут по одному, в порядке нажатий
     mutationFn: send,
@@ -80,12 +80,13 @@ function useOptimistic<T extends { id: string }, V extends { product: ProductCar
     },
     onError: (error, change, context) => {
       client.setQueryData<T[]>(key, (list) => list && restoreItem(list, change.product.id, context?.before))
-      notify(error.message)
+      notify(error.message, isConnectionError(error) ? () => mutation.mutate(change) : undefined)
     },
     onSettled: () => {
       if (client.isMutating({ mutationKey: key }) === 1) void client.invalidateQueries({ queryKey: key })
     },
-  }).mutate
+  })
+  return mutation
 }
 
 export const useCartChange = () =>

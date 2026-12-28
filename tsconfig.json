@@ -29,6 +29,16 @@
     "noUnusedLocals": true,
     "noUnusedParameters": true
   },
-  "include": [".next/types/**/*.ts", "app", "components", "features", "lib", "middleware.ts", "next-env.d.ts", "tests"],
+  "include": [
+    ".next/types/**/*.ts",
+    "app",
+    "components",
+    "features",
+    "lib",
+    "middleware.ts",
+    "instrumentation-client.ts",
+    "next-env.d.ts",
+    "tests"
+  ],
   "exclude": ["node_modules", "backend", "shared"]
 }

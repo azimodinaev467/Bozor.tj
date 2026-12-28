@@ -10,7 +10,11 @@ export function QueryProvider({ children }: { children: ReactNode }) {
     () =>
       new QueryClient({
         defaultOptions: {
+          // Без сети запрос не откладывается молча, а сразу заканчивается понятной ошибкой.
+          mutations: { networkMode: 'always' },
           queries: {
+            networkMode: 'always',
+            refetchOnReconnect: true,
             staleTime: 30_000,
             retry: (failures, error) => !('status' in error && noRetryStatuses.includes(Number(error.status))) && failures < 2,
           },

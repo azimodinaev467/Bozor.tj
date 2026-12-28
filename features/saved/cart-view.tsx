@@ -14,7 +14,7 @@ const step = 'grid size-11 cursor-pointer place-items-center rounded-2xl bg-soft
 
 export function CartView() {
   const cart = useCart('always')
-  const change = useCartChange()
+  const { mutate: change } = useCartChange()
   const items = cart.data
   if (!items) return cart.isError ? <LoadError error={cart.error} retry={() => cart.refetch()} /> : <ListSkeleton />
   if (!items.length)

@@ -4,6 +4,7 @@ import { loginSchema } from '@bozor/shared'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useMutation } from '@tanstack/react-query'
 import Link from 'next/link'
+import { BusyButton } from '@/components/busy'
 import { useForm } from 'react-hook-form'
 import { primary } from '@/lib/styles'
 import { api } from './api'
@@ -38,10 +39,10 @@ export function LoginForm({ next, required }: { next: string; required: boolean 
           error={formState.errors.password?.message}
           {...register('password')}
         />
-        <FormError error={login.error} />
-        <button className={primary} disabled={login.isPending || login.isSuccess}>
+        <FormError error={login.error} retry={() => login.variables && login.mutate(login.variables)} />
+        <BusyButton className={primary} busy={login.isPending || login.isSuccess}>
           Войти
-        </button>
+        </BusyButton>
       </form>
       <Link href="/reset-password" className="text-sm font-semibold text-brand underline">
         Забыли пароль?

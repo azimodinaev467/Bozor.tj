@@ -14,24 +14,60 @@ export class ApiRequestError extends Error {
   }
 }
 
-export async function api(path: string, body?: object, method?: 'POST' | 'PUT' | 'PATCH' | 'DELETE'): Promise<unknown> {
+// Ошибка связи или сервера: такое действие есть смысл повторить.
+export const isConnectionError = (error: Error | null) => error instanceof ApiRequestError && (error.status === 0 || error.status >= 500)
+
+const offline = () => new ApiRequestError(0, 'NETWORK', 'Нет связи с сервером. Проверьте интернет')
+
+interface Reply {
+  status: number
+  json: unknown
+}
+
+async function send(url: string, method: string, body?: object): Promise<Reply> {
   // FormData уходит как есть: браузер сам ставит границы multipart.
-  const isJson = body !== undefined && !(body instanceof FormData)
-  const response = await fetch(`/api/v1${path}`, {
-    method: method ?? (body ? 'POST' : 'GET'),
-    headers: isJson ? { 'Content-Type': 'application/json' } : undefined,
-    body: body instanceof FormData ? body : body ? JSON.stringify(body) : undefined,
-  }).catch(() => {
-    throw new ApiRequestError(0, 'NETWORK', 'Нет связи с сервером')
+  const isForm = body instanceof FormData
+  const response = await fetch(url, {
+    method,
+    headers: body && !isForm ? { 'Content-Type': 'application/json' } : undefined,
+    body: isForm ? body : body ? JSON.stringify(body) : undefined,
+    // Файлы на медленной сети идут долго, их не обрываем.
+    signal: isForm ? undefined : AbortSignal.timeout(60_000),
   })
-  if (response.status === 204) return undefined
-  const json: unknown = await response.json().catch(() => null)
-  if (!response.ok) {
-    const failure = apiErrorSchema.safeParse(json)
+  return { status: response.status, json: response.status === 204 ? null : await response.json().catch(() => null) }
+}
+
+// fetch не сообщает, сколько уже отправлено, поэтому файлы с процентами идут через XMLHttpRequest.
+function upload(url: string, method: string, body: FormData, onProgress: (percent: number) => void): Promise<Reply> {
+  return new Promise((resolve, reject) => {
+    const request = new XMLHttpRequest()
+    request.open(method, url)
+    request.responseType = 'json'
+    request.upload.onprogress = (event) => event.lengthComputable && onProgress(Math.round((event.loaded / event.total) * 100))
+    request.onload = () => resolve({ status: request.status, json: request.response })
+    request.onerror = request.onabort = () => reject(offline())
+    request.send(body)
+  })
+}
+
+export async function api(
+  path: string,
+  body?: object,
+  method?: 'POST' | 'PUT' | 'PATCH' | 'DELETE',
+  onProgress?: (percent: number) => void,
+): Promise<unknown> {
+  const url = `/api/v1${path}`
+  const verb = method ?? (body ? 'POST' : 'GET')
+  const reply = await (onProgress && body instanceof FormData ? upload(url, verb, body, onProgress) : send(url, verb, body)).catch(() => {
+    throw offline()
+  })
+  if (reply.status === 204) return undefined
+  if (reply.status >= 400) {
+    const failure = apiErrorSchema.safeParse(reply.json)
     const error = failure.success ? failure.data.error : { code: 'UNKNOWN', message: 'Сервер недоступен. Повторите позже' }
-    throw new ApiRequestError(response.status, error.code, error.message)
+    throw new ApiRequestError(reply.status, error.code, error.message)
   }
-  return (json as { data: unknown }).data
+  return (reply.json as { data: unknown }).data
 }
 
 export { meKey }

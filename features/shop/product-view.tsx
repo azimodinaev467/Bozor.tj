@@ -4,6 +4,7 @@ import type { Product } from '@bozor/shared'
 import Image from 'next/image'
 import Link from 'next/link'
 import { useState } from 'react'
+import { BusyButton } from '@/components/busy'
 import { Icon } from '@/components/icon'
 import { discountOf, money } from '@/lib/format'
 import { primary, secondary, surface } from '@/lib/styles'
@@ -72,23 +73,19 @@ export function ProductView({ product }: { product: Product }) {
           </p>
           <p className="my-4 break-words whitespace-pre-line text-muted">{product.description}</p>
           <div className="flex flex-wrap gap-2">
-            <button
+            <BusyButton
               className={primary}
+              busy={toCart.isPending}
               disabled={!product.inStock}
-              onClick={() =>
-                act(() => {
-                  toCart({ product, to: 'add' })
-                  notify('Добавлено в корзину')
-                })
-              }
+              onClick={() => act(() => toCart.mutate({ product, to: 'add' }, { onSuccess: () => notify('Добавлено в корзину') }))}
             >
               Купить
-            </button>
+            </BusyButton>
             <button className={secondary} onClick={() => act(() => notify(SOON.chat))}>
               <Icon name="chat" size={18} />
               Написать продавцу
             </button>
-            <button className={secondary} aria-pressed={liked} onClick={() => act(() => toFavorites({ product, on: !liked }))}>
+            <button className={secondary} aria-pressed={liked} onClick={() => act(() => toFavorites.mutate({ product, on: !liked }))}>
               <Icon name="heart" size={18} fill={liked} />
               {liked ? 'В избранном' : 'В избранное'}
             </button>

@@ -10,6 +10,7 @@ import {
   type ApplicationStatus,
 } from '@bozor/shared'
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useState } from 'react'
 import { z } from 'zod'
 import { api } from '@/features/auth/api'
 
@@ -35,16 +36,19 @@ export const useShop = (enabled: boolean) =>
 
 export function useSubmitApplication() {
   const client = useQueryClient()
-  return useMutation({
+  const [percent, setPercent] = useState(0)
+  const submit = useMutation({
     mutationFn: async ({ data, logo }: { data: object; logo?: File }) => {
       const body = new FormData()
       body.set('data', JSON.stringify(data))
       if (logo) body.set('logo', logo)
-      return api('/seller-applications', body)
+      setPercent(0)
+      return api('/seller-applications', body, undefined, logo ? setPercent : undefined)
     },
     // И после ошибки тоже: заявка могла уже быть подана из другой вкладки.
     onSettled: () => client.invalidateQueries({ queryKey: sellerKeys.mine }),
   })
+  return { ...submit, percent: submit.isPending && submit.variables.logo ? percent : null }
 }
 
 export const useAdminApplications = (status: ApplicationStatus) =>

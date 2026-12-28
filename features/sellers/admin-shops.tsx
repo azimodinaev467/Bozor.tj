@@ -1,5 +1,6 @@
 'use client'
 
+import { BusyButton } from '@/components/busy'
 import { Empty, LoadError, Loading } from '@/components/query-state'
 import { FormError } from '@/features/auth/auth-card'
 import { primary, secondary, surface } from '@/lib/styles'
@@ -15,7 +16,7 @@ export function AdminShops() {
   return (
     <div className="grid gap-3">
       <p className="text-sm text-muted">Пока нет оплаты, подписка включается вручную для проверки. Без неё товары скрыты.</p>
-      <FormError error={subscription.error} />
+      <FormError error={subscription.error} retry={() => subscription.variables && subscription.mutate(subscription.variables)} />
       {shops.map((shop) => (
         <article key={shop.id} className={`${surface} flex flex-wrap items-center gap-3 p-5`}>
           <div className="mr-auto min-w-48 flex-1 text-sm break-words">
@@ -29,24 +30,30 @@ export function AdminShops() {
                 : 'Подписка не активна'}
             </p>
           </div>
-          <button className={primary} disabled={subscription.isPending} onClick={() => subscription.mutate({ shopId: shop.id, on: true })}>
+          <BusyButton
+            className={primary}
+            busy={subscription.isPending && subscription.variables.shopId === shop.id && subscription.variables.on}
+            disabled={subscription.isPending}
+            onClick={() => subscription.mutate({ shopId: shop.id, on: true })}
+          >
             {shop.subscriptionUntil ? 'Продлить на 30 дней' : 'Включить на 30 дней'}
-          </button>
+          </BusyButton>
           {shop.subscriptionUntil && (
-            <button
+            <BusyButton
               className={secondary}
+              busy={subscription.isPending && subscription.variables.shopId === shop.id && !subscription.variables.on}
               disabled={subscription.isPending}
               onClick={() => subscription.mutate({ shopId: shop.id, on: false })}
             >
               Отключить
-            </button>
+            </BusyButton>
           )}
         </article>
       ))}
       {list.hasNextPage && (
-        <button className={secondary} disabled={list.isFetchingNextPage} onClick={() => list.fetchNextPage()}>
+        <BusyButton className={secondary} busy={list.isFetchingNextPage} onClick={() => list.fetchNextPage()}>
           Показать ещё
-        </button>
+        </BusyButton>
       )}
     </div>
   )

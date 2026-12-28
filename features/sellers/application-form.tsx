@@ -8,6 +8,7 @@ import { useForm, useWatch } from 'react-hook-form'
 import { field, primary, surface } from '@/lib/styles'
 import { Field, FormError } from '@/features/auth/auth-card'
 import { LoadError, Loading } from '@/components/query-state'
+import { BusyButton, UploadProgress } from '@/components/busy'
 import { useCategories, useSubmitApplication } from './api'
 
 function Check({ label, ...input }: InputHTMLAttributes<HTMLInputElement> & { label: React.ReactNode; ref?: Ref<HTMLInputElement> }) {
@@ -105,10 +106,11 @@ export function ApplicationForm({ previous, phone }: { previous: Application | n
         />
         {errors.rulesAccepted && <span className="text-sm text-danger">{errors.rulesAccepted.message}</span>}
       </div>
-      <FormError error={submit.error} />
-      <button className={primary} disabled={submit.isPending}>
+      <UploadProgress percent={submit.percent} />
+      <FormError error={submit.error} retry={() => submit.variables && submit.mutate(submit.variables)} />
+      <BusyButton className={primary} busy={submit.isPending}>
         Отправить на проверку
-      </button>
+      </BusyButton>
     </form>
   )
 }

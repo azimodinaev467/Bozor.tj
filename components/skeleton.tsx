@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import { PageWaiting } from './busy'
 
 const block = 'animate-pulse rounded-3xl bg-soft'
 const blocks = (count: number, className: string) =>
@@ -6,7 +7,8 @@ const blocks = (count: number, className: string) =>
 
 function Skeleton({ className, children }: { className: string; children: ReactNode }) {
   return (
-    <div role="status" aria-label="Загрузка" data-skeleton className={className}>
+    <div role="status" aria-label="Загрузка" data-skeleton className={`appear-late ${className}`}>
+      <PageWaiting />
       {children}
     </div>
   )

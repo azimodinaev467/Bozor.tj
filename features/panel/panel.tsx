@@ -13,6 +13,7 @@ import { PanelBody } from '@/features/panel/panel-body'
 import { AdminApplications } from '@/features/sellers/admin-applications'
 import { useShop } from '@/features/sellers/api'
 import { SellerHome } from '@/features/sellers/seller-home'
+import { BusyButton } from '@/components/busy'
 
 export function Panel({ admin }: { admin: boolean }) {
   const { section, drawer, setDrawer, panelGo } = useStore()
@@ -34,12 +35,13 @@ export function Panel({ admin }: { admin: boolean }) {
             >
               На сайт
             </Link>
-            <button
+            <BusyButton
+              busy={logout.isPending || logout.isSuccess}
               onClick={() => logout.mutate()}
               className="min-h-11 cursor-pointer rounded-2xl bg-brand px-4 text-sm font-semibold text-white hover:bg-brand-dark"
             >
-              Выйти
-            </button>
+              {logout.isError ? 'Не вышло, повторить' : 'Выйти'}
+            </BusyButton>
           </div>
         </div>
       </header>

@@ -1,6 +1,7 @@
 import Link from 'next/link'
 import type { InputHTMLAttributes, ReactNode, Ref } from 'react'
-import { field, surface } from '@/lib/styles'
+import { field, secondary, surface } from '@/lib/styles'
+import { isConnectionError } from './api'
 
 export function AuthCard({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -30,10 +31,15 @@ export function Field({
   )
 }
 
-export function FormError({ error }: { error: Error | null }) {
+export function FormError({ error, retry }: { error: Error | null; retry?: () => void }) {
   return error ? (
-    <p role="alert" className="text-sm font-semibold text-danger">
-      {error.message}
-    </p>
+    <div role="alert" className="flex flex-wrap items-center justify-between gap-2 text-sm font-semibold text-danger">
+      <p>{error.message}</p>
+      {retry && isConnectionError(error) && (
+        <button type="button" className={`${secondary} text-ink`} onClick={retry}>
+          Повторить
+        </button>
+      )}
+    </div>
   ) : null
 }

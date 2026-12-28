@@ -5,6 +5,7 @@ import { rejectSchema } from '@bozor/shared'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useState } from 'react'
 import { useForm } from 'react-hook-form'
+import { BusyButton } from '@/components/busy'
 import { Empty, LoadError, Loading } from '@/components/query-state'
 import { FormError } from '@/features/auth/auth-card'
 import { field, primary, secondary, surface } from '@/lib/styles'
@@ -38,9 +39,9 @@ function Card({ application }: { application: AdminApplication }) {
               {formState.errors.reason && <span className="font-normal text-danger">{formState.errors.reason.message}</span>}
             </label>
             <div className="flex flex-wrap gap-2">
-              <button className={primary} disabled={review.isPending}>
+              <BusyButton className={primary} busy={review.isPending}>
                 Отклонить заявку
-              </button>
+              </BusyButton>
               <button type="button" className={secondary} onClick={() => setRejecting(false)}>
                 Отмена
               </button>
@@ -48,15 +49,15 @@ function Card({ application }: { application: AdminApplication }) {
           </form>
         ) : (
           <div className="flex flex-wrap gap-2">
-            <button className={primary} disabled={review.isPending} onClick={() => review.mutate({ id: application.id })}>
+            <BusyButton className={primary} busy={review.isPending} onClick={() => review.mutate({ id: application.id })}>
               Одобрить
-            </button>
+            </BusyButton>
             <button className={secondary} disabled={review.isPending} onClick={() => setRejecting(true)}>
               Отклонить
             </button>
           </div>
         ))}
-      <FormError error={review.error} />
+      <FormError error={review.error} retry={() => review.variables && review.mutate(review.variables)} />
     </article>
   )
 }
@@ -89,9 +90,9 @@ export function AdminApplications() {
         items.map((application) => <Card key={application.id} application={application} />)
       )}
       {list.hasNextPage && (
-        <button className={secondary} disabled={list.isFetchingNextPage} onClick={() => list.fetchNextPage()}>
+        <BusyButton className={secondary} busy={list.isFetchingNextPage} onClick={() => list.fetchNextPage()}>
           Показать ещё
-        </button>
+        </BusyButton>
       )}
     </div>
   )

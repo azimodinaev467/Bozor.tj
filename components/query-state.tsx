@@ -1,8 +1,10 @@
 import { secondary, surface } from '@/lib/styles'
+import { PageWaiting } from './busy'
 
 export function Loading() {
   return (
-    <p role="status" className="p-4 text-muted">
+    <p role="status" className="appear-late p-4 text-muted">
+      <PageWaiting />
       Загрузка…
     </p>
   )

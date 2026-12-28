@@ -4,6 +4,7 @@ import { LOGO_MAX_BYTES, PHOTOS_MAX, productInputSchema, type SellerProduct } fr
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useState } from 'react'
 import { useForm } from 'react-hook-form'
+import { BusyButton, UploadProgress } from '@/components/busy'
 import { LoadError, Loading } from '@/components/query-state'
 import { Field, FormError } from '@/features/auth/auth-card'
 import { useCategories } from '@/features/sellers/api'
@@ -74,11 +75,12 @@ export function ProductForm({ product, close }: { product: SellerProduct | null;
       <Field label="Цена без скидки, смн" inputMode="decimal" error={errors.price?.message} {...register('price')} />
       <Field label="Скидка, % (необязательно)" inputMode="numeric" error={errors.discount?.message} {...register('discount')} />
       <Field label="Остаток, шт. (для услуг оставьте пустым)" inputMode="numeric" error={errors.stock?.message} {...register('stock')} />
-      <FormError error={save.error} />
+      <UploadProgress percent={save.percent} />
+      <FormError error={save.error} retry={() => save.variables && save.mutate(save.variables, { onSuccess: close })} />
       <div className="flex flex-wrap gap-2">
-        <button className={primary} disabled={save.isPending}>
+        <BusyButton className={primary} busy={save.isPending}>
           {product ? 'Сохранить' : 'Опубликовать'}
-        </button>
+        </BusyButton>
         <button type="button" className={secondary} onClick={close}>
           Отмена
         </button>

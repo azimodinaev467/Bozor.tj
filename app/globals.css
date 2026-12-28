@@ -34,6 +34,42 @@
   background-image: linear-gradient(135deg, var(--color-header-from), var(--color-header-mid), var(--color-header-to));
 }
 
+/* Значки ожидания появляются не сразу, а через 150 мс: на быстрой сети ничего не мигает. */
+@keyframes appear {
+  to {
+    opacity: 1;
+    visibility: visible;
+  }
+}
+@keyframes vanish {
+  to {
+    opacity: 0;
+  }
+}
+@keyframes grow {
+  from {
+    transform: scaleX(0.08);
+  }
+  to {
+    transform: scaleX(0.92);
+  }
+}
+@utility appear-late {
+  opacity: 0;
+  animation: appear 1ms linear 150ms forwards;
+}
+@utility vanish-late {
+  animation: vanish 1ms linear 150ms forwards;
+}
+@utility appear-slow {
+  visibility: hidden;
+  animation: appear 1ms linear 8s forwards;
+}
+@utility grow-bar {
+  transform-origin: left;
+  animation: grow 8s cubic-bezier(0.1, 0.7, 0.3, 1) forwards;
+}
+
 @layer base {
   html {
     -webkit-font-smoothing: antialiased;
@@ -54,6 +90,10 @@
   button:disabled {
     cursor: not-allowed;
     opacity: 0.55;
+  }
+  button[aria-busy='true'] {
+    cursor: progress;
+    opacity: 1;
   }
   @media (prefers-reduced-motion: reduce) {
     *,

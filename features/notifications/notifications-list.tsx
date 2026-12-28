@@ -3,8 +3,10 @@
 import { notificationSchema, pageSchema, type Notification } from '@bozor/shared'
 import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import Link from 'next/link'
+import { BusyButton } from '@/components/busy'
 import { Empty, LoadError, Loading } from '@/components/query-state'
 import { api } from '@/features/auth/api'
+import { FormError } from '@/features/auth/auth-card'
 import { secondary, surface } from '@/lib/styles'
 
 const key = ['notifications'] as const
@@ -35,10 +37,11 @@ export function NotificationsList() {
       </Link>
       <h1 className="text-3xl font-extrabold tracking-tight">Уведомления</h1>
       {items.some((item) => !item.read) && (
-        <button className={secondary} disabled={read.isPending} onClick={() => read.mutate()}>
+        <BusyButton className={secondary} busy={read.isPending} onClick={() => read.mutate()}>
           Отметить прочитанными
-        </button>
+        </BusyButton>
       )}
+      <FormError error={read.error} retry={() => read.mutate()} />
       {list.isPending ? (
         <Loading />
       ) : list.isError ? (
@@ -54,9 +57,9 @@ export function NotificationsList() {
         ))
       )}
       {list.hasNextPage && (
-        <button className={secondary} disabled={list.isFetchingNextPage} onClick={() => list.fetchNextPage()}>
+        <BusyButton className={secondary} busy={list.isFetchingNextPage} onClick={() => list.fetchNextPage()}>
           Показать ещё
-        </button>
+        </BusyButton>
       )}
     </main>
   )

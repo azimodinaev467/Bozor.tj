@@ -2,6 +2,7 @@
 
 import { productPath, type ProductCard as Card } from '@bozor/shared'
 import Image from 'next/image'
+import { BusyButton } from '@/components/busy'
 import { Icon } from '@/components/icon'
 import { IntentLink } from '@/components/intent-link'
 import { useCartChange, useFavoriteChange, useFavorites } from '@/features/saved/api'
@@ -36,7 +37,7 @@ export function ProductCard({ p }: { p: Card }) {
           </span>
         )}
         <button
-          onClick={() => act(() => toFavorites({ product: p, on: !liked }))}
+          onClick={() => act(() => toFavorites.mutate({ product: p, on: !liked }))}
           aria-label="Избранное"
           aria-pressed={liked}
           className="absolute top-2 right-2 grid size-11 cursor-pointer place-items-center rounded-full bg-surface/90 text-brand hover:bg-surface"
@@ -54,19 +55,15 @@ export function ProductCard({ p }: { p: Card }) {
         </IntentLink>
         <div className="mt-1 flex items-center justify-between gap-1">
           <span className="min-w-0 truncate text-sm text-muted">{p.inStock ? p.shopName : 'Нет в наличии'}</span>
-          <button
-            onClick={() =>
-              act(() => {
-                toCart({ product: p, to: 'add' })
-                notify('Добавлено в корзину')
-              })
-            }
+          <BusyButton
+            busy={toCart.isPending}
+            onClick={() => act(() => toCart.mutate({ product: p, to: 'add' }, { onSuccess: () => notify('Добавлено в корзину') }))}
             disabled={!p.inStock}
             aria-label={`В корзину: ${p.title}`}
             className="grid size-11 shrink-0 cursor-pointer place-items-center rounded-2xl bg-brand text-white hover:bg-brand-dark"
           >
             <Icon name="cart" size={20} />
-          </button>
+          </BusyButton>
         </div>
       </div>
     </article>

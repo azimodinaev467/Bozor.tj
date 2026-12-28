@@ -2,6 +2,7 @@
 
 import type { SellerProduct } from '@bozor/shared'
 import { useState } from 'react'
+import { BusyButton } from '@/components/busy'
 import { Icon } from '@/components/icon'
 import { Empty, LoadError, Loading } from '@/components/query-state'
 import { FormError } from '@/features/auth/auth-card'
@@ -31,7 +32,7 @@ export function SellerProducts({ subscribed }: { subscribed: boolean }) {
           Подписка не активна: объявления скрыты от покупателей, новые добавить нельзя.
         </p>
       )}
-      <FormError error={remove.error} />
+      <FormError error={remove.error} retry={() => remove.variables && remove.mutate(remove.variables)} />
       {!products.length && <Empty>Пока нет товаров</Empty>}
       {products.map((p) => (
         <article key={p.id} className={`${surface} flex flex-wrap items-center gap-3 p-4`}>
@@ -46,19 +47,20 @@ export function SellerProducts({ subscribed }: { subscribed: boolean }) {
           <button className={secondary} onClick={() => setEditing(p)}>
             Изменить
           </button>
-          <button
+          <BusyButton
             className={secondary}
+            busy={remove.isPending && remove.variables === p.id}
             disabled={remove.isPending}
             onClick={() => window.confirm(`Удалить «${p.title}»?`) && remove.mutate(p.id)}
           >
             Удалить
-          </button>
+          </BusyButton>
         </article>
       ))}
       {list.hasNextPage && (
-        <button className={secondary} disabled={list.isFetchingNextPage} onClick={() => list.fetchNextPage()}>
+        <BusyButton className={secondary} busy={list.isFetchingNextPage} onClick={() => list.fetchNextPage()}>
           Показать ещё
-        </button>
+        </BusyButton>
       )}
     </div>
   )

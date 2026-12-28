@@ -5,24 +5,39 @@ import { useRouter } from 'next/navigation'
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
 import { meQuery } from '@/features/auth/api'
 
-const NoticeContext = createContext<(text: string) => void>(() => {})
+type Notify = (text: string, retry?: () => void) => void
+
+const NoticeContext = createContext<Notify>(() => {})
 
 export function NoticeProvider({ children }: { children: ReactNode }) {
-  const [notice, setNotice] = useState('')
+  const [notice, setNotice] = useState<{ text: string; retry?: () => void } | null>(null)
   useEffect(() => {
     if (!notice) return
-    const id = setTimeout(() => setNotice(''), 3000)
+    // С кнопкой «Повторить» сообщение держим дольше, чтобы успеть нажать.
+    const id = setTimeout(() => setNotice(null), notice.retry ? 10_000 : 3000)
     return () => clearTimeout(id)
   }, [notice])
+  const [show] = useState<Notify>(() => (text: string, retry?: () => void) => setNotice({ text, retry }))
   return (
-    <NoticeContext.Provider value={setNotice}>
+    <NoticeContext.Provider value={show}>
       {children}
       {notice && (
         <div
           role="status"
-          className="fixed right-4 bottom-24 z-20 max-w-[calc(100%-2rem)] rounded-2xl bg-brand-dark px-4 py-3 text-sm font-semibold text-white shadow-lg lg:bottom-5"
+          className="fixed right-4 bottom-24 z-20 flex flex-wrap items-center gap-x-3 gap-y-2 max-w-[calc(100%-2rem)] rounded-2xl bg-brand-dark px-4 py-3 text-sm font-semibold text-white shadow-lg lg:bottom-5"
         >
-          {notice}
+          {notice.text}
+          {notice.retry && (
+            <button
+              className="min-h-11 cursor-pointer rounded-xl bg-surface px-3 text-ink"
+              onClick={() => {
+                setNotice(null)
+                notice.retry?.()
+              }}
+            >
+              Повторить
+            </button>
+          )}
         </div>
       )}
     </NoticeContext.Provider>
@@ -37,10 +52,10 @@ export function useBuyerAction() {
   const client = useQueryClient()
   const router = useRouter()
   const notify = useNotify()
-  return async (run: () => void) => {
+  return async function act(run: () => void): Promise<void> {
     // Уже известный пользователь берётся из кэша: ни запроса, ни ожидания.
     const user = await client.ensureQueryData(meQuery).catch(() => undefined)
-    if (user === undefined) return notify('Нет связи с сервером')
+    if (user === undefined) return notify('Нет связи с сервером', () => void act(run))
     if (user) return run()
     const next = `${window.location.pathname}${window.location.search}`
     router.push(`/login?next=${encodeURIComponent(next)}`)

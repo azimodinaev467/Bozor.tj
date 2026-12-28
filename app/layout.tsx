@@ -1,4 +1,5 @@
 import type { Metadata } from 'next'
+import { NetworkStatus } from '@/components/network-status'
 import { Inter } from 'next/font/google'
 import { QueryProvider } from '@/features/providers/query-provider'
 import { SITE_URL } from '@/lib/seo'
@@ -21,6 +22,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <body>
         <QueryProvider>
           <NoticeProvider>{children}</NoticeProvider>
+          <NetworkStatus />
         </QueryProvider>
       </body>
     </html>

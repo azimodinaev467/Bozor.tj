@@ -5,6 +5,7 @@ import { Empty, LoadError, Loading } from '@/components/query-state'
 import { FormError } from '@/features/auth/auth-card'
 import { primary, secondary, surface } from '@/lib/styles'
 import { useAdminShops, useSubscription } from './api'
+import { BlockShop } from './block-shop'
 
 export function AdminShops() {
   const list = useAdminShops()
@@ -23,6 +24,10 @@ export function AdminShops() {
             <strong className="text-base">{shop.name}</strong>
             <p className="text-muted">
               {shop.ownerName}, +{shop.ownerPhone} · товаров: {shop.products}
+            </p>
+            <p className={shop.complaints ? 'font-bold text-danger' : 'text-muted'}>
+              Жалоб: {shop.complaints}
+              {shop.blocked && ' · магазин заблокирован'}
             </p>
             <p className={shop.subscriptionUntil ? 'text-brand' : 'text-danger'}>
               {shop.subscriptionUntil
@@ -48,6 +53,7 @@ export function AdminShops() {
               Отключить
             </BusyButton>
           )}
+          <BlockShop shopId={shop.id} name={shop.name} blocked={shop.blocked} />
         </article>
       ))}
       {list.hasNextPage && (

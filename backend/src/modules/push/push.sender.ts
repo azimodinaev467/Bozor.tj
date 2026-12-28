@@ -5,10 +5,17 @@ export interface PushTarget {
   p256dh: string
   auth: string
 }
+export interface PushMessage {
+  title: string
+  body: string
+  url: string
+  // Кнопка в самом уведомлении. iPhone кнопки не показывает: там всё делается на открывшейся странице.
+  action?: { title: string; url: string }
+}
 export interface PushSender {
   publicKey: string
   // 'gone' — подписка больше не действует, её надо удалить.
-  send(target: PushTarget, message: { title: string; body: string; url: string }): Promise<'sent' | 'gone'>
+  send(target: PushTarget, message: PushMessage): Promise<'sent' | 'gone'>
 }
 
 export function createWebPushSender(vapid: { publicKey: string; privateKey: string; subject: string }): PushSender {

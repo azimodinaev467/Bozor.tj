@@ -12,6 +12,7 @@ import { secondary, surface } from '@/lib/styles'
 import { useCancelOrder, useOrder } from './api'
 import { statusText, when } from './format'
 import { OrderLines } from './order-lines'
+import { NotReceived } from './not-received'
 import { Receipt } from './receipt'
 
 export function OrderView() {
@@ -38,7 +39,8 @@ export function OrderView() {
         {order.cancelReason && <p className="text-sm break-words">Причина: {order.cancelReason}</p>}
       </div>
 
-      {order.receipt && <Receipt receipt={order.receipt} />}
+      {order.qrAvailable && <Receipt orderId={id} />}
+      <NotReceived order={order} />
 
       <div className={`${surface} grid gap-3 p-5`}>
         <div className="grid gap-1 text-sm">

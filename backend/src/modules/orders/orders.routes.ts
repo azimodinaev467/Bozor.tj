@@ -47,6 +47,14 @@ export function orderRoutes(service: OrdersService): Router {
   router.get('/:id', async (req, res) => {
     res.json({ data: await service.buyerOrder(userId(req), id(req)) })
   })
+  router.get('/:id/qr', async (req, res) => {
+    res.set('Cache-Control', 'no-store')
+    res.json({ data: await service.qr(userId(req), id(req)) })
+  })
+  router.post('/:id/not-received', async (req, res) => {
+    await service.notReceived(userId(req), id(req))
+    res.status(204).end()
+  })
   router.post('/:id/cancel', async (req, res) => {
     await service.cancelByBuyer(userId(req), id(req))
     res.status(204).end()
@@ -89,6 +97,14 @@ export function adminOrderRoutes(service: OrdersService): Router {
   router.post('/:id/delivered', async (req, res) => {
     await service.deliverByAdmin(userId(req), id(req), cancelSchema.parse(req.body).reason)
     res.status(204).end()
+  })
+  return router
+}
+
+export function adminComplaintRoutes(service: OrdersService): Router {
+  const router = Router()
+  router.get('/', async (req, res) => {
+    res.json({ data: await service.complaints(query.parse(req.query).cursor) })
   })
   return router
 }

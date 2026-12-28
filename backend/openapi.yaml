@@ -377,11 +377,43 @@ paths:
         '200': { description: Готово }
   /api/v1/orders/{id}:
     get:
-      summary: Свой заказ. QR есть, пока заказ подтверждён и не получен
+      summary: Свой заказ (сам QR выдаётся отдельным адресом)
       security: [{ session: [] }]
       responses:
         '200': { description: Готово }
         '404': { description: Нет или чужой }
+  /api/v1/orders/{id}/qr:
+    get:
+      summary: QR получения своего заказа (token, expiresIn), действует до конца текущей минуты
+      security: [{ session: [] }]
+      responses:
+        '200': { description: token, expiresIn }
+        '404': { description: Нет или чужой }
+        '409': { description: Заказ не ждёт получения }
+  /api/v1/orders/{id}/not-received:
+    post:
+      summary: Я не получил (3 дня после отметки о доставке) — жалоба и заморозка выплаты
+      security: [{ session: [] }]
+      responses:
+        '204': { description: Готово }
+        '409': { description: Нельзя или уже отправлено }
+  /api/v1/admin/complaints:
+    get:
+      summary: Жалобы покупателей (cursor), кто сканировал QR
+      security: [{ session: [] }]
+      responses:
+        '200': { description: items, nextCursor }
+  /api/v1/admin/shops/{id}/block:
+    post:
+      summary: Заблокировать магазин
+      security: [{ session: [] }]
+      responses:
+        '204': { description: Готово }
+    delete:
+      summary: Разблокировать
+      security: [{ session: [] }]
+      responses:
+        '204': { description: Готово }
   /api/v1/orders/{id}/cancel:
     post:
       summary: Отменить до подтверждения магазином, деньги возвращаются

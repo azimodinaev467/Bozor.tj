@@ -126,6 +126,7 @@ export const notificationSchema = z.object({
     'order.confirmed',
     'order.arrived',
     'order.delivered',
+    'order.disputed',
     'order.cancelled',
     'order.refunded',
   ]),
@@ -233,6 +234,8 @@ export const adminShopSchema = z.object({
   ownerPhone: phoneSchema,
   products: z.number(),
   subscriptionUntil: z.string().nullable(),
+  blocked: z.boolean(),
+  complaints: z.number().int(),
 })
 export type AdminShop = z.infer<typeof adminShopSchema>
 
@@ -308,6 +311,10 @@ export const favoritesSchema = z.array(productCardSchema)
 export const RESERVE_MINUTES = 30
 export const CONFIRM_HOURS = 24
 export const DELIVERY_DAYS = 3
+// QR получения действует не дольше минуты, потом нужен новый.
+export const QR_SECONDS = 60
+// Столько дней после получения покупатель может написать, что не получил заказ.
+export const DISPUTE_DAYS = 3
 
 export const orderStatusSchema = z.enum(['awaiting_payment', 'paid', 'processing', 'shipped', 'delivered', 'cancelled', 'refunded'])
 export type OrderStatus = z.infer<typeof orderStatusSchema>
@@ -393,14 +400,40 @@ export const buyerOrderSchema = z.object({
   checkoutId: idSchema,
   refunded: z.boolean(),
   // Есть только пока заказ ждёт получения.
-  receipt: z.object({ qr: z.string() }).nullable(),
+  // Сам QR в заказе не передаётся: его выдаёт отдельный запрос после кнопки «Показать QR».
+  qrAvailable: z.boolean(),
+  canDispute: z.boolean(),
+  disputed: z.boolean(),
 })
 export type BuyerOrder = z.infer<typeof buyerOrderSchema>
+
+export const qrSchema = z.object({ token: z.string(), expiresIn: z.number().int() })
+export type Qr = z.infer<typeof qrSchema>
+
+export const complaintSchema = z.object({
+  id: idSchema,
+  status: z.enum(['open', 'resolved', 'rejected']),
+  createdAt: z.string(),
+  orderId: idSchema,
+  total: z.number(),
+  shopId: idSchema,
+  shopName: z.string(),
+  shopPhone: z.string(),
+  shopBlocked: z.boolean(),
+  shopComplaints: z.number().int(),
+  buyerName: z.string(),
+  buyerPhone: z.string(),
+  // Кто и когда отметил доставку: сканированием QR или администратор без QR.
+  delivered: z.object({ name: z.string(), phone: z.string(), at: z.string(), byAdmin: z.boolean() }).nullable(),
+  rejectedScans: z.number().int(),
+})
+export type Complaint = z.infer<typeof complaintSchema>
 
 // Продавец не получает QR: его показывает только покупатель.
 export const sellerOrderSchema = z.object({
   ...orderBase,
   contact: z.object({ name: z.string(), phone: z.string(), address: z.string() }),
+  disputed: z.boolean(),
 })
 export type SellerOrder = z.infer<typeof sellerOrderSchema>
 
@@ -447,7 +480,9 @@ export function notificationMessage(type: Notification['type'], payload: Notific
     case 'order.arrived':
       return { text: `Курьер магазина «${shopName}» на месте. Заказ №${orderId}.`, url: order }
     case 'order.delivered':
-      return { text: `Заказ №${orderId} доставлен и получен. Спасибо за покупку!`, url: order }
+      return { text: `Заказ №${orderId} отмечен полученным. Не получили? Нажмите «Я не получил».`, url: order }
+    case 'order.disputed':
+      return { text: `Покупатель пишет, что не получил заказ №${orderId}. Выплата по нему заморожена.`, url: '/seller/orders' }
     case 'order.cancelled':
       return { text: `Заказ №${orderId} отменён.${because}`, url: '/seller/orders' }
     case 'order.refunded':

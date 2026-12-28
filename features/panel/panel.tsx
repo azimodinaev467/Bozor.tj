@@ -9,6 +9,7 @@ import { secondary, wrap, surface } from '@/lib/styles'
 import { panelNav } from '@/features/demo/seed'
 import { useStore } from '@/features/demo/store'
 import { SharedModals } from '@/features/demo/shared-modals'
+import { AdminComplaints } from '@/features/orders/admin-complaints'
 import { AdminOrders } from '@/features/orders/admin-orders'
 import { PushReminder } from '@/features/push/push-reminder'
 import { AdminShops } from '@/features/sellers/admin-shops'
@@ -108,8 +109,10 @@ export function Panel({ admin }: { admin: boolean }) {
             </div>
           ) : section === 'Заявки' ? (
             <AdminApplications />
-          ) : section === 'Подписки' ? (
+          ) : section === 'Подписки' || section === 'Продавцы' ? (
             <AdminShops />
+          ) : section === 'Жалобы' ? (
+            <AdminComplaints />
           ) : section === 'Заказы' ? (
             <AdminOrders />
           ) : (

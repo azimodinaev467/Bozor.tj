@@ -153,7 +153,8 @@ export function createSellersRepository(pool: pg.Pool) {
 
     async listShops(cursor?: string) {
       const { rows } = await pool.query<Omit<AdminShop, 'subscriptionUntil'> & { until: Date | null }>(
-        `SELECT s.id, s.name, s.slug, u.name AS "ownerName", u.phone AS "ownerPhone",
+        `SELECT s.id, s.name, s.slug, u.name AS "ownerName", u.phone AS "ownerPhone", s.status = 'blocked' AS blocked,
+                (SELECT count(*)::int FROM reports c JOIN orders o ON o.id = c.order_id WHERE o.shop_id = s.id) AS complaints,
                 (SELECT count(*)::int FROM products WHERE shop_id = s.id AND status <> 'deleted') AS products,
                 ${subscriptionUntil('s.id')} AS until
          FROM shops s JOIN users u ON u.id = s.owner_id
@@ -162,6 +163,20 @@ export function createSellersRepository(pool: pg.Pool) {
       )
       const items = rows.slice(0, PAGE).map(({ until, ...shop }) => ({ ...shop, subscriptionUntil: until?.toISOString() ?? null }))
       return { items, nextCursor: rows.length > PAGE ? (items.at(-1)?.id ?? null) : null }
+    },
+
+    // Заблокированный магазин и его товары не видны покупателям.
+    setBlocked(shopId: string, adminId: string, blocked: boolean): Promise<boolean> {
+      return withTransaction(pool, async (client) => {
+        const changed = await client.query('UPDATE shops SET status = $2 WHERE id = $1', [shopId, blocked ? 'blocked' : 'active'])
+        if (!changed.rowCount) return false
+        await client.query("INSERT INTO audit_log (actor_id, action, entity, entity_id, details) VALUES ($1, $2, 'shop', $3, '{}')", [
+          adminId,
+          blocked ? 'shop.blocked' : 'shop.unblocked',
+          shopId,
+        ])
+        return true
+      })
     },
 
     // days = 0 выключает подписку. Строка магазина блокируется, чтобы два нажатия не пересеклись.

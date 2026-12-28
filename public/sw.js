@@ -7,14 +7,17 @@ self.addEventListener('push', (event) => {
       body: data.body,
       icon: '/icon-192.png',
       badge: '/icon-192.png',
-      data: { url: data.url || '/' },
+      // Кнопка в уведомлении; где кнопки не поддерживаются (iPhone), всё есть на самой странице.
+      actions: data.action ? [{ action: 'open', title: data.action.title }] : [],
+      data: { url: data.url || '/', actionUrl: data.action?.url },
     }),
   )
 })
 
 self.addEventListener('notificationclick', (event) => {
   event.notification.close()
-  const url = new URL(event.notification.data?.url || '/', self.location.origin)
+  const { url: page, actionUrl } = event.notification.data || {}
+  const url = new URL((event.action && actionUrl) || page || '/', self.location.origin)
   // Открываем только свой сайт.
   if (url.origin !== self.location.origin) return
   event.waitUntil(

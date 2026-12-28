@@ -1,4 +1,4 @@
-import type { DeliveryInput, DeliveryType, Notification, OrderStatus } from '@bozor/shared'
+import type { Complaint, DeliveryInput, DeliveryType, Notification, OrderStatus } from '@bozor/shared'
 import type pg from 'pg'
 import { VISIBLE, FROM } from '../products/products.repository'
 
@@ -41,6 +41,10 @@ export interface OrderRow {
   shopAddress: string
   shopPhone: string
   nonce: string
+  shopBlocked: boolean
+  deliveredAt: Date | null
+  disputed: boolean
+  reported: boolean
   items: { productId: string; title: string; price: number; qty: number }[]
   refunded: boolean
 }
@@ -51,7 +55,9 @@ const ORDER = `
          o.deliver_deadline AS "deliverDeadline", o.arrived_at AS "arrivedAt", o.cancel_reason AS "cancelReason",
          o.checkout_id AS "checkoutId", o.buyer_id AS "buyerId", o.shop_id AS "shopId", s.owner_id AS "ownerId",
          s.name AS "shopName", s.slug AS "shopSlug", s.city || ', ' || s.address AS "shopAddress", s.phone AS "shopPhone",
-         o.delivery_nonce AS nonce,
+         o.delivery_nonce AS nonce, s.status = 'blocked' AS "shopBlocked", o.delivered_at AS "deliveredAt",
+         EXISTS (SELECT 1 FROM reports c WHERE c.order_id = o.id AND c.status = 'open') AS disputed,
+         EXISTS (SELECT 1 FROM reports c WHERE c.order_id = o.id) AS reported,
          (SELECT json_agg(json_build_object('productId', i.product_id::text, 'title', i.title, 'price', i.price, 'qty', i.qty)
                           ORDER BY i.id) FROM order_items i WHERE i.order_id = o.id) AS items,
          EXISTS (SELECT 1 FROM refunds r WHERE r.order_id = o.id AND r.status = 'done') AS refunded
@@ -144,6 +150,40 @@ export function createOrdersRepository(pool: pg.Pool) {
       return { items, nextCursor: rows.length > PAGE ? (items.at(-1)?.id ?? null) : null }
     },
     find: async (id: string) => (await orderRows(pool, "o.id = $1 AND o.status NOT IN ('cancelled', 'awaiting_payment')", [id]))[0],
+
+    // Жалобы «я не получил»: кто отметил доставку и сколько было отклонённых сканирований.
+    async complaints(cursor?: string) {
+      const { rows } = await pool.query<
+        Omit<Complaint, 'createdAt' | 'delivered' | 'total'> & {
+          createdAt: Date
+          total: string
+          delivered: { name: string; phone: string; at: string; byAdmin: boolean } | null
+        }
+      >(
+        `SELECT c.id, c.status, c.created_at AS "createdAt", o.id AS "orderId", o.subtotal + o.delivery_price AS total,
+                s.id AS "shopId", s.name AS "shopName", s.phone AS "shopPhone", s.status = 'blocked' AS "shopBlocked",
+                (SELECT count(*)::int FROM reports x JOIN orders y ON y.id = x.order_id WHERE y.shop_id = s.id) AS "shopComplaints",
+                b.name AS "buyerName", b.phone AS "buyerPhone",
+                (SELECT json_build_object('name', u.name, 'phone', u.phone, 'at', a.created_at,
+                                          'byAdmin', a.action = 'order.delivered_by_admin')
+                   FROM audit_log a JOIN users u ON u.id = a.actor_id
+                  WHERE a.entity = 'order' AND a.entity_id = o.id::text
+                    AND (a.action = 'order.delivered_by_admin' OR (a.action = 'order.qr_scanned' AND a.details->>'result' = 'delivered'))
+                  ORDER BY a.id DESC LIMIT 1) AS delivered,
+                (SELECT count(*)::int FROM audit_log a WHERE a.entity = 'order' AND a.entity_id = o.id::text
+                    AND a.action = 'order.qr_scanned' AND a.details->>'result' <> 'delivered') AS "rejectedScans"
+           FROM reports c JOIN orders o ON o.id = c.order_id JOIN shops s ON s.id = o.shop_id JOIN users b ON b.id = c.author_id
+          WHERE $1::bigint IS NULL OR c.id < $1 ORDER BY c.id DESC LIMIT $2`,
+        [cursor ?? null, PAGE + 1],
+      )
+      const items = rows.slice(0, PAGE).map((row) => ({
+        ...row,
+        createdAt: row.createdAt.toISOString(),
+        total: Number(row.total),
+        delivered: row.delivered && { ...row.delivered, at: new Date(row.delivered.at).toISOString() },
+      }))
+      return { items, nextCursor: rows.length > PAGE ? (items.at(-1)?.id ?? null) : null }
+    },
 
     async checkout(userId: string, id: string) {
       const { rows } = await pool.query<{

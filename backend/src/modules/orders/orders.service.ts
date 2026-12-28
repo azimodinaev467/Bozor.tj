@@ -1,5 +1,6 @@
 import {
   CONFIRM_HOURS,
+  DISPUTE_DAYS,
   DELIVERY_DAYS,
   RESERVE_MINUTES,
   type AdminOrder,
@@ -8,6 +9,7 @@ import {
   type CheckoutPreview,
   type DeliveryInput,
   type Payment,
+  type Qr,
   type SellerOrder,
 } from '@bozor/shared'
 import type pg from 'pg'
@@ -41,6 +43,10 @@ const NOT_PAID = 'Не оплачен'
 const NO_STOCK = 'Оплата пришла после окончания резерва, а товара уже нет'
 
 const badQr = () => new AppError(422, 'BAD_QR', 'Этот QR не от вашего заказа')
+const expiredQr = () => new AppError(422, 'QR_EXPIRED', 'QR устарел. Попросите покупателя показать новый')
+const assertShopOpen = (order: OrderRow) => {
+  if (order.shopBlocked) throw new AppError(403, 'SHOP_BLOCKED', 'Магазин заблокирован администратором')
+}
 const wrongState = (message: string) => new AppError(409, 'WRONG_STATE', message)
 const outOfStock = (line: Line) =>
   new AppError(409, 'OUT_OF_STOCK', line.stock ? `«${line.title}»: в наличии только ${line.stock}` : `«${line.title}» закончился`)
@@ -254,6 +260,14 @@ export function createOrdersService(deps: {
     await notify(client, order.buyerId, 'order.delivered', order)
   }
 
+  // Кто и когда сканировал QR, включая отклонённые попытки: по этому администратор разбирает жалобы.
+  const logScan = (db: pg.ClientBase | pg.Pool, userId: string, orderId: string, result: 'delivered' | 'expired' | 'used' | 'blocked') =>
+    db.query("INSERT INTO audit_log (actor_id, action, entity, entity_id, details) VALUES ($1, 'order.qr_scanned', 'order', $2, $3)", [
+      userId,
+      orderId,
+      { result },
+    ])
+
   const assertDeliverable = (order: OrderRow) => {
     if (order.status === 'delivered') throw new AppError(409, 'ALREADY_USED', `QR заказа №${order.id} уже использован`)
     if (order.status !== 'processing') throw wrongState('Сначала подтвердите заказ')
@@ -413,6 +427,7 @@ export function createOrdersService(deps: {
 
     async confirm(userId: string, id: string) {
       const order = await ownOrder(userId, id)
+      assertShopOpen(order)
       await withTransaction(pool, async (client) => {
         const changed = await client.query(
           `UPDATE orders SET status = 'processing', deliver_deadline = now() + make_interval(days => $2)
@@ -436,6 +451,7 @@ export function createOrdersService(deps: {
     // «Я на месте»: не чаще раза в 10 минут, чтобы не засыпать покупателя сообщениями.
     async arrived(userId: string, id: string) {
       const order = await ownOrder(userId, id)
+      assertShopOpen(order)
       await withTransaction(pool, async (client) => {
         const changed = await client.query(
           `UPDATE orders SET arrived_at = now() WHERE id = $1 AND status = 'processing' AND delivery_type = 'delivery'
@@ -449,13 +465,57 @@ export function createOrdersService(deps: {
 
     async deliverByQr(userId: string, token: string): Promise<{ orderId: string }> {
       await limiter.consume(`scan:${userId}`, 60, 10 * 60)
-      const orderId = receipts.orderIdOf(token)
-      const order = orderId ? await repository.ofSeller(userId, orderId) : undefined
-      if (!order || !receipts.matchesQr(token, order.id, order.nonce)) throw badQr()
+      const parsed = receipts.parse(token)
+      const order = parsed ? await repository.ofSeller(userId, parsed.orderId) : undefined
+      const state = order ? receipts.check(token, order.id, order.nonce) : 'bad'
+      if (!order || state === 'bad') throw badQr()
+      const refused = order.shopBlocked ? 'blocked' : order.status === 'delivered' ? 'used' : state === 'expired' ? 'expired' : null
+      if (refused) await logScan(pool, userId, order.id, refused)
+      assertShopOpen(order)
       assertDeliverable(order)
-      await withTransaction(pool, (client) => delivered(client, order, userId))
+      if (state === 'expired') throw expiredQr()
+      await withTransaction(pool, async (client) => {
+        await delivered(client, order, userId)
+        await logScan(client, userId, order.id, 'delivered')
+      })
       return { orderId: order.id }
     },
+
+    // Новый QR для своего заказа: прежний перестаёт приниматься, когда кончается его минута.
+    async qr(userId: string, id: string): Promise<Qr> {
+      const order = await repository.ofBuyer(userId, id)
+      if (!order) throw new NotFoundError()
+      if (order.status !== 'processing') throw wrongState('QR нужен, только пока заказ ждёт получения')
+      return receipts.issue(order.id, order.nonce)
+    },
+
+    // «Я не получил»: жалоба администратору. Пока она открыта, выплата по заказу заморожена.
+    async notReceived(userId: string, id: string): Promise<void> {
+      const order = await repository.ofBuyer(userId, id)
+      if (!order) throw new NotFoundError()
+      await withTransaction(pool, async (client) => {
+        // Блокировка строки: два нажатия не создадут две жалобы.
+        const { rows } = await client.query<{ open: boolean }>(
+          `SELECT status = 'delivered' AND delivered_at > now() - make_interval(days => $2) AS open
+             FROM orders WHERE id = $1 FOR UPDATE`,
+          [order.id, DISPUTE_DAYS],
+        )
+        if (!rows[0]?.open) throw wrongState(`Сообщить о неполучении можно ${DISPUTE_DAYS} дня после отметки о доставке`)
+        if ((await client.query('SELECT 1 FROM reports WHERE order_id = $1', [order.id])).rowCount)
+          throw wrongState('Жалоба по этому заказу уже отправлена')
+        await client.query("INSERT INTO reports (author_id, order_id, reason) VALUES ($1, $2, 'Покупатель не получил заказ')", [
+          userId,
+          order.id,
+        ])
+        await client.query("INSERT INTO audit_log (actor_id, action, entity, entity_id) VALUES ($1, 'order.disputed', 'order', $2)", [
+          userId,
+          order.id,
+        ])
+        await notify(client, order.ownerId, 'order.disputed', order)
+      })
+    },
+
+    complaints: (cursor?: string) => repository.complaints(cursor),
 
     // QR отсканировать нельзя (сломался телефон): доставку отмечает администратор, причина пишется в журнал.
     async deliverByAdmin(adminId: string, id: string, reason: string): Promise<void> {
@@ -524,8 +584,7 @@ export function createOrdersService(deps: {
   }
 
   function buyerView(row: OrderRow): BuyerOrder {
-    // QR есть только у подтверждённого и ещё не полученного заказа.
-    const waiting = row.status === 'processing'
+    const recent = !!row.deliveredAt && Date.now() - row.deliveredAt.getTime() < DISPUTE_DAYS * 24 * 60 * 60 * 1000
     return {
       ...view(row),
       shopName: row.shopName,
@@ -534,12 +593,14 @@ export function createOrdersService(deps: {
       shopPhone: row.shopPhone,
       checkoutId: row.checkoutId,
       refunded: row.refunded,
-      receipt: waiting ? { qr: receipts.qr(row.id, row.nonce) } : null,
+      qrAvailable: row.status === 'processing',
+      canDispute: row.status === 'delivered' && recent && !row.reported,
+      disputed: row.disputed,
     }
   }
 
   function sellerView(row: OrderRow): SellerOrder {
-    return { ...view(row), contact: row.contact }
+    return { ...view(row), contact: row.contact, disputed: row.disputed }
   }
 
   function adminView(row: OrderRow): AdminOrder {

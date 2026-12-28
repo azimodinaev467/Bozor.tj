@@ -4,9 +4,11 @@ import {
   adminOrderSchema,
   buyerOrderSchema,
   checkoutPreviewSchema,
+  complaintSchema,
   deliveryInputSchema,
   pageSchema,
   paymentSchema,
+  qrSchema,
   sellerOrderSchema,
   type CheckoutInput,
   type DeliveryInput,
@@ -22,6 +24,8 @@ export const orderKeys = {
   payment: (id: string) => ['checkout', id] as const,
   mine: ['orders'] as const,
   one: (id: string) => ['orders', id] as const,
+  qr: (id: string) => ['orders', id, 'qr'] as const,
+  complaints: ['admin', 'complaints'] as const,
   seller: ['seller', 'orders'] as const,
   admin: ['admin', 'orders'] as const,
   delivery: ['seller', 'delivery'] as const,
@@ -83,6 +87,38 @@ export const useOrder = (id: string) =>
       const status = query.state.data?.status
       return status === 'processing' ? 5000 : status === 'paid' ? REFRESH : false
     },
+  })
+
+// Действующий QR запрашивается только после «Показать QR» и не хранится после скрытия.
+export const useQr = (id: string) =>
+  useQuery({
+    queryKey: orderKeys.qr(id),
+    gcTime: 0,
+    staleTime: 0,
+    queryFn: async () => {
+      const { token, expiresIn } = qrSchema.parse(await api(`/orders/${id}/qr`))
+      return { token, until: Date.now() + expiresIn }
+    },
+    // Новый запрашиваем, когда кончается минута прежнего.
+    refetchInterval: (query) => (query.state.data ? Math.max(1000, query.state.data.until - Date.now()) : false),
+  })
+
+export function useNotReceived(id: string) {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: () => api(`/orders/${id}/not-received`, {}),
+    onSettled: () => client.invalidateQueries({ queryKey: orderKeys.mine }),
+  })
+}
+
+export const useComplaints = () =>
+  useInfiniteQuery({
+    queryKey: orderKeys.complaints,
+    refetchInterval: REFRESH,
+    queryFn: async ({ pageParam }) =>
+      pageSchema(complaintSchema).parse(await api(`/admin/complaints${pageParam ? `?cursor=${pageParam}` : ''}`)),
+    initialPageParam: '',
+    getNextPageParam: (page) => page.nextCursor,
   })
 
 export function useCancelOrder(id: string) {

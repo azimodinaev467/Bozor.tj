@@ -14,5 +14,7 @@ export const DELIVERY: Record<DeliveryType, string> = { delivery: 'Достав�
 
 export const when = (value: string) => new Date(value).toLocaleString('ru-RU', { dateStyle: 'short', timeStyle: 'short' })
 
-export const statusText = (order: { status: OrderStatus; refunded?: boolean }) =>
-  order.status === 'refunded' && order.refunded ? 'Отменён, деньги возвращены' : STATUS[order.status]
+export const statusText = (order: { status: OrderStatus; refunded?: boolean; disputed?: boolean }) => {
+  if (order.disputed) return 'Жалоба: заказ не получен'
+  return order.status === 'refunded' && order.refunded ? 'Отменён, деньги возвращены' : STATUS[order.status]
+}

@@ -121,6 +121,11 @@ function SellerOrderCard({ order }: { order: SellerOrder }) {
         {order.cancelReason && <p className="break-words">Причина: {order.cancelReason}</p>}
       </div>
       <OrderLines order={order} />
+      {order.disputed && (
+        <p className="text-sm font-bold text-danger">
+          Покупатель пишет, что не получил заказ. Выплата по нему заморожена, жалобу разбирает администратор.
+        </p>
+      )}
 
       {!asking && <FormError error={action.error} />}
 

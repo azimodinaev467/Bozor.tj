@@ -6,7 +6,7 @@ import type { PushSender } from '../push/push.sender'
 import type { SmsSender } from '../sms/sms.sender'
 
 // Если push не дошёл ни на одно устройство, об этом сообщается по SMS.
-const BY_SMS: Notification['type'][] = ['order.new', 'order.arrived']
+const BY_SMS: Notification['type'][] = ['order.new', 'order.arrived', 'order.delivered']
 
 interface Pending {
   id: string
@@ -32,7 +32,8 @@ export function createDispatcher(deps: {
     let sent = false
     for (const target of await subscriptions.of(note.userId)) {
       try {
-        const result = await push.send(target, { title: 'Bozor.tj', body, url })
+        const action = note.type === 'order.delivered' ? { title: 'Я не получил', url: `${url}?dispute=1` } : undefined
+        const result = await push.send(target, { title: 'Bozor.tj', body, url, action })
         if (result === 'gone') await subscriptions.drop(target.endpoint)
         else sent = true
       } catch (error) {

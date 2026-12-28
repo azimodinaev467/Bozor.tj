@@ -78,6 +78,15 @@ export function useSubscription() {
   })
 }
 
+export function useBlockShop(shopId: string) {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (blocked: boolean) => api(`/admin/shops/${shopId}/block`, blocked ? {} : undefined, blocked ? undefined : 'DELETE'),
+    // Статус магазина виден и в списке магазинов, и в жалобах.
+    onSettled: () => client.invalidateQueries({ queryKey: ['admin'] }),
+  })
+}
+
 export function useReview() {
   const client = useQueryClient()
   return useMutation({

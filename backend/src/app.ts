@@ -31,7 +31,14 @@ import { createSavedRepository } from './modules/saved/saved.repository'
 import { avatarRoutes } from './modules/profile/profile.routes'
 import { createProfileService } from './modules/profile/profile.service'
 import { createDispatcher } from './modules/notifications/dispatcher'
-import { adminOrderRoutes, checkoutRoutes, orderRoutes, sellerDeliveryRoutes, sellerOrderRoutes } from './modules/orders/orders.routes'
+import {
+  adminComplaintRoutes,
+  adminOrderRoutes,
+  checkoutRoutes,
+  orderRoutes,
+  sellerDeliveryRoutes,
+  sellerOrderRoutes,
+} from './modules/orders/orders.routes'
 import { createOrdersRepository } from './modules/orders/orders.repository'
 import { createOrdersService } from './modules/orders/orders.service'
 import { createReceipts } from './modules/orders/receipts'
@@ -139,6 +146,7 @@ export function createApp(deps: AppDeps) {
   admin.use('/applications', adminApplicationRoutes(sellersService, sellers))
   admin.use('/shops', adminShopRoutes(sellers))
   admin.use('/orders', adminOrderRoutes(orders))
+  admin.use('/complaints', adminComplaintRoutes(orders))
   app.use('/api/v1/admin', auth, requireRole('admin'), admin)
 
   // Только для вошедших. Чаты появятся позже, защита стоит уже сейчас.

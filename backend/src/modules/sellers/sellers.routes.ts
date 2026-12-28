@@ -55,6 +55,15 @@ export function adminShopRoutes(repository: SellersRepository): Router {
   router.get('/', async (req, res) => {
     res.json({ data: await repository.listShops(query.parse(req.query).cursor) })
   })
+  const block =
+    (blocked: boolean): RequestHandler =>
+    async (req, res) => {
+      if (!req.user) throw new UnauthorizedError()
+      if (!(await repository.setBlocked(params.parse(req.params).id, req.user.id, blocked))) throw new NotFoundError()
+      res.status(204).end()
+    }
+  router.post('/:id/block', block(true))
+  router.delete('/:id/block', block(false))
   router.post('/:id/subscription', set(30))
   router.delete('/:id/subscription', set(0))
   return router

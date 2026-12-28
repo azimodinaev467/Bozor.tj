@@ -1,4 +1,4 @@
-import { cancelSchema, checkoutInputSchema, deliverByCodeSchema, deliverByQrSchema, deliveryInputSchema, idSchema } from '@bozor/shared'
+import { cancelSchema, checkoutInputSchema, deliverByQrSchema, deliveryInputSchema, idSchema } from '@bozor/shared'
 import { Router, type Request } from 'express'
 import { z } from 'zod'
 import { NotFoundError, UnauthorizedError } from '../../errors/app-error'
@@ -75,8 +75,19 @@ export function sellerOrderRoutes(service: OrdersService): Router {
     await service.arrived(userId(req), id(req))
     res.status(204).end()
   })
-  router.post('/:id/deliver', async (req, res) => {
-    await service.deliverByCode(userId(req), id(req), deliverByCodeSchema.parse(req.body).code)
+  return router
+}
+
+// Администратор (роль проверена выше).
+export function adminOrderRoutes(service: OrdersService): Router {
+  const router = Router()
+  const search = query.extend({ id: idSchema.optional() })
+  router.get('/', async (req, res) => {
+    const { cursor, id: number } = search.parse(req.query)
+    res.json({ data: await service.adminOrders(cursor, number) })
+  })
+  router.post('/:id/delivered', async (req, res) => {
+    await service.deliverByAdmin(userId(req), id(req), cancelSchema.parse(req.body).reason)
     res.status(204).end()
   })
   return router

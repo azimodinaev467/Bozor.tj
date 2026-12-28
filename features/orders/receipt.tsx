@@ -20,14 +20,7 @@ export function Receipt({ receipt }: { receipt: NonNullable<BuyerOrder['receipt'
       ) : (
         <div className="size-64 max-w-full rounded-2xl bg-soft" />
       )}
-      {receipt.codeLocked ? (
-        <p className="text-sm font-semibold">Попытки ввода кода закончились. Курьер может только отсканировать QR.</p>
-      ) : (
-        <p className="text-sm">
-          Если камера не работает, назовите код:
-          <strong className="block text-3xl tracking-[0.3em]">{receipt.code}</strong>
-        </p>
-      )}
+      <p className="text-sm">Если отсканировать не получается, обратитесь к администратору площадки.</p>
     </div>
   )
 }

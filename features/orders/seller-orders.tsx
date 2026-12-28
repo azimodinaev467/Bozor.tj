@@ -1,6 +1,6 @@
 'use client'
 
-import { cancelSchema, deliverByCodeSchema, type SellerOrder } from '@bozor/shared'
+import { cancelSchema, type SellerOrder } from '@bozor/shared'
 import dynamic from 'next/dynamic'
 import { useState } from 'react'
 import { BusyButton } from '@/components/busy'
@@ -10,6 +10,10 @@ import { primary, secondary, surface } from '@/lib/styles'
 import { useScan, useSellerAction, useSellerOrders } from './api'
 import { statusText, when } from './format'
 import { OrderLines } from './order-lines'
+
+// Проверка на компьютере без камеры: картинка QR из файла. Только в режиме разработки —
+// в боевой сборке условие ложно, и этот код в неё не попадает.
+const QrFile = process.env.NODE_ENV === 'development' ? dynamic(() => import('./qr-file').then((module) => module.QrFile)) : null
 
 // Распознавание QR загружается, только когда камеру действительно открыли.
 const Scanner = dynamic(() => import('./scanner').then((module) => module.Scanner), { ssr: false, loading: () => <Loading /> })
@@ -48,6 +52,14 @@ export function SellerOrders() {
             Заказ №{scan.data.orderId} доставлен.
           </p>
         )}
+        {QrFile && !camera && (
+          <QrFile
+            onFound={(token) => {
+              scan.reset()
+              scan.mutate(token)
+            }}
+          />
+        )}
         <FormError error={scan.error} />
       </div>
 
@@ -73,24 +85,22 @@ export function SellerOrders() {
 
 function SellerOrderCard({ order }: { order: SellerOrder }) {
   const action = useSellerAction(order.id)
-  const [form, setForm] = useState<'cancel' | 'code' | null>(null)
+  const [asking, setAsking] = useState(false)
   const [value, setValue] = useState('')
   const [invalid, setInvalid] = useState<string>()
   const busy = (kind: string) => action.isPending && action.variables.kind === kind
-  const open = (next: 'cancel' | 'code' | null) => {
-    setForm(next)
+  const ask = (next: boolean) => {
+    setAsking(next)
     setValue('')
     setInvalid(undefined)
     action.reset()
   }
 
-  const send = () => {
-    const parsed = form === 'code' ? deliverByCodeSchema.safeParse({ code: value.trim() }) : cancelSchema.safeParse({ reason: value })
+  const cancel = () => {
+    const parsed = cancelSchema.safeParse({ reason: value })
     if (!parsed.success) return setInvalid(parsed.error.issues[0]?.message)
     setInvalid(undefined)
-    action.mutate('code' in parsed.data ? { kind: 'deliver', ...parsed.data } : { kind: 'cancel', ...parsed.data }, {
-      onSuccess: () => open(null),
-    })
+    action.mutate({ kind: 'cancel', ...parsed.data }, { onSuccess: () => ask(false) })
   }
 
   const active = order.status === 'paid' || order.status === 'processing'
@@ -112,61 +122,52 @@ function SellerOrderCard({ order }: { order: SellerOrder }) {
       </div>
       <OrderLines order={order} />
 
-      {form === null && <FormError error={action.error} />}
+      {!asking && <FormError error={action.error} />}
 
-      {active && form === null && (
+      {active && !asking && (
         <div className="flex flex-wrap gap-2">
           {order.status === 'paid' && (
             <BusyButton className={primary} busy={busy('confirm')} onClick={() => action.mutate({ kind: 'confirm' })}>
               Подтвердить
             </BusyButton>
           )}
-          {order.status === 'processing' && (
-            <>
-              {order.deliveryType === 'delivery' && (
-                <BusyButton className={primary} busy={busy('arrived')} onClick={() => action.mutate({ kind: 'arrived' })}>
-                  Я на месте
-                </BusyButton>
-              )}
-              {order.codeTriesLeft > 0 ? (
-                <button type="button" className={secondary} onClick={() => open('code')}>
-                  Ввести код
-                </button>
-              ) : (
-                <p className="self-center text-sm text-danger">Попытки кода закончились. Отсканируйте QR.</p>
-              )}
-            </>
+          {order.status === 'processing' && order.deliveryType === 'delivery' && (
+            <BusyButton className={primary} busy={busy('arrived')} onClick={() => action.mutate({ kind: 'arrived' })}>
+              Я на месте
+            </BusyButton>
           )}
-          <button type="button" className={secondary} onClick={() => open('cancel')}>
+          <button type="button" className={secondary} onClick={() => ask(true)}>
             {order.status === 'paid' ? 'Отклонить' : 'Отменить'}
           </button>
         </div>
       )}
 
-      {active && form !== null && (
+      {active && asking && (
         <form
           className="grid gap-3"
           noValidate
           onSubmit={(event) => {
             event.preventDefault()
-            send()
+            cancel()
           }}
         >
           <Field
-            label={form === 'code' ? 'Код покупателя (6 цифр)' : 'Причина отмены'}
-            inputMode={form === 'code' ? 'numeric' : 'text'}
+            label="Причина отмены"
             autoComplete="off"
             value={value}
-            onChange={(event) => setValue(event.target.value)}
+            onChange={(event) => {
+              setValue(event.target.value)
+              setInvalid(undefined)
+            }}
             error={invalid}
             autoFocus
           />
-          {form === 'cancel' && <p className="text-sm text-muted">Покупатель получит деньги назад, товар вернётся в остаток.</p>}
+          <p className="text-sm text-muted">Покупатель получит деньги назад, товар вернётся в остаток.</p>
           <FormError error={action.error} />
           <BusyButton type="submit" className={primary} busy={action.isPending}>
-            {form === 'code' ? 'Подтвердить доставку' : 'Отменить заказ'}
+            Отменить заказ
           </BusyButton>
-          <button type="button" className={secondary} onClick={() => open(null)}>
+          <button type="button" className={secondary} onClick={() => ask(false)}>
             Назад
           </button>
         </form>

@@ -41,7 +41,6 @@ export interface OrderRow {
   shopAddress: string
   shopPhone: string
   nonce: string
-  codeAttempts: number
   items: { productId: string; title: string; price: number; qty: number }[]
   refunded: boolean
 }
@@ -52,7 +51,7 @@ const ORDER = `
          o.deliver_deadline AS "deliverDeadline", o.arrived_at AS "arrivedAt", o.cancel_reason AS "cancelReason",
          o.checkout_id AS "checkoutId", o.buyer_id AS "buyerId", o.shop_id AS "shopId", s.owner_id AS "ownerId",
          s.name AS "shopName", s.slug AS "shopSlug", s.city || ', ' || s.address AS "shopAddress", s.phone AS "shopPhone",
-         o.delivery_nonce AS nonce, o.receipt_code_attempts AS "codeAttempts",
+         o.delivery_nonce AS nonce,
          (SELECT json_agg(json_build_object('productId', i.product_id::text, 'title', i.title, 'price', i.price, 'qty', i.qty)
                           ORDER BY i.id) FROM order_items i WHERE i.order_id = o.id) AS items,
          EXISTS (SELECT 1 FROM refunds r WHERE r.order_id = o.id AND r.status = 'done') AS refunded
@@ -133,6 +132,18 @@ export function createOrdersRepository(pool: pg.Pool) {
     ofBuyer: async (userId: string, id: string) => (await orderRows(pool, 'o.id = $1 AND o.buyer_id = $2', [id, userId]))[0],
     ofSeller: async (userId: string, id: string) =>
       (await orderRows(pool, "o.id = $1 AND s.owner_id = $2 AND o.status NOT IN ('cancelled', 'awaiting_payment')", [id, userId]))[0],
+
+    // Подтверждённые и ещё не полученные заказы всех магазинов, самые старые первыми.
+    async waiting(cursor?: string, id?: string) {
+      const rows = await orderRows(
+        pool,
+        `o.status = 'processing' AND ($1::bigint IS NULL OR o.id > $1) AND ($2::bigint IS NULL OR o.id = $2) ORDER BY o.id LIMIT $3`,
+        [cursor ?? null, id ?? null, PAGE + 1],
+      )
+      const items = rows.slice(0, PAGE)
+      return { items, nextCursor: rows.length > PAGE ? (items.at(-1)?.id ?? null) : null }
+    },
+    find: async (id: string) => (await orderRows(pool, "o.id = $1 AND o.status NOT IN ('cancelled', 'awaiting_payment')", [id]))[0],
 
     async checkout(userId: string, id: string) {
       const { rows } = await pool.query<{

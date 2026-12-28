@@ -377,7 +377,7 @@ paths:
         '200': { description: Готово }
   /api/v1/orders/{id}:
     get:
-      summary: Свой заказ. QR и код есть, пока заказ подтверждён и не получен
+      summary: Свой заказ. QR есть, пока заказ подтверждён и не получен
       security: [{ session: [] }]
       responses:
         '200': { description: Готово }
@@ -424,14 +424,20 @@ paths:
       responses:
         '204': { description: Готово }
         '409': { description: Нельзя }
-  /api/v1/seller/orders/{id}/deliver:
+  /api/v1/admin/orders:
+    get:
+      summary: Подтверждённые, ещё не полученные заказы (cursor, id)
+      security: [{ session: [] }]
+      responses:
+        '200': { description: items, nextCursor }
+  /api/v1/admin/orders/{id}/delivered:
     post:
-      summary: Отметить доставку по запасному коду
+      summary: Отметить доставку без QR, с причиной (пишется в журнал)
       security: [{ session: [] }]
       responses:
         '204': { description: Готово }
-        '422': { description: Неверный код }
-        '429': { description: Попытки закончились }
+        '403': { description: Заказ своего магазина }
+        '409': { description: Заказ не ждёт получения }
   /api/v1/seller/delivery:
     get:
       summary: Настройки получения заказов

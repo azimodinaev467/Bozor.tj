@@ -1,5 +1,13 @@
 import { randomUUID } from 'node:crypto'
-import { buyerOrderSchema, checkoutPreviewSchema, pageSchema, paymentSchema, sellerOrderSchema, type Role } from '@bozor/shared'
+import {
+  adminOrderSchema,
+  buyerOrderSchema,
+  checkoutPreviewSchema,
+  pageSchema,
+  paymentSchema,
+  sellerOrderSchema,
+  type Role,
+} from '@bozor/shared'
 import { Redis } from 'ioredis'
 import type pg from 'pg'
 import { pino } from 'pino'
@@ -284,9 +292,9 @@ describe('доступ', () => {
     }
     expect((await post(`/orders/${id}/cancel`, other)).status).toBe(404)
     expect((await post(`/checkout/${checkoutId}/test-pay`, other)).status).toBe(404)
-    for (const action of ['confirm', 'arrived', 'cancel', 'deliver']) {
+    for (const action of ['confirm', 'arrived', 'cancel']) {
       const path = `/seller/orders/${id}/${action}`
-      const body = action === 'cancel' ? { reason: 'нет' } : { code: '000000' }
+      const body = { reason: 'нет' }
       expect((await post(path, buyer, body)).status, action).toBe(403)
       expect((await post(path, tech.owner, body)).status, action).toBe(404)
     }
@@ -356,7 +364,7 @@ describe('свой магазин', () => {
   })
 })
 
-describe('получение по QR и коду', () => {
+describe('получение по QR', () => {
   it('QR есть только у покупателя, чужой магазин и повтор не принимаются', async () => {
     const { id } = await paidOrder(food)
     expect(await receiptOf(id)).toBeNull()
@@ -365,7 +373,7 @@ describe('получение по QR и коду', () => {
     expect(receipt?.qr).toMatch(/^bz1\./)
     const seller = await get('/seller/orders', food.owner)
     expect(JSON.stringify(seller.body)).not.toContain(receipt?.qr)
-    expect(JSON.stringify(seller.body)).not.toContain(`"${receipt?.code}"`)
+    expect(Object.keys(receipt ?? {})).toEqual(['qr'])
 
     const scan = (shop: Shop, token: string) => post('/seller/orders/scan', shop.owner, { token })
     expect((await scan(tech, receipt?.qr ?? '')).body.error.code).toBe('BAD_QR')
@@ -376,29 +384,48 @@ describe('получение по QR и коду', () => {
     expect(results.map((r) => r.status).sort()).toEqual([200, 409])
     expect((await orders(buyer))[0]).toMatchObject({ status: 'delivered', receipt: null })
     expect((await scan(food, receipt?.qr ?? '')).body.error.code).toBe('ALREADY_USED')
-    const byCode = await post(`/seller/orders/${id}/deliver`, food.owner, { code: receipt?.code })
-    expect(byCode.body.error.code).toBe('ALREADY_USED')
   })
 
-  it('пять неверных кодов блокируют код, QR остаётся', async () => {
+  it('запасного кода нет, до подтверждения QR не выдаётся', async () => {
     const { id } = await paidOrder(food)
+    expect(await receiptOf(id)).toBeNull()
     await confirm(food, id)
-    const receipt = await receiptOf(id)
-    const wrong = receipt?.code === '000000' ? '000001' : '000000'
-    const enter = (code?: string) => post(`/seller/orders/${id}/deliver`, food.owner, { code })
-    for (let i = 0; i < 5; i += 1) expect((await enter(wrong)).body.error.code).toBe('BAD_CODE')
-    expect((await enter(receipt?.code)).status).toBe(429)
-    expect((await receiptOf(id))?.codeLocked).toBe(true)
-    expect((await post('/seller/orders/scan', food.owner, { token: receipt?.qr })).status).toBe(200)
+    expect((await post(`/seller/orders/${id}/deliver`, food.owner, { code: '123456' })).status).toBe(404)
   })
 
-  it('верный код отмечает доставку, до подтверждения ничего не принимается', async () => {
+  it('без QR доставку отмечает только администратор, с причиной и записью в журнал', async () => {
+    const admin = await signIn('admin')
     const { id } = await paidOrder(food)
-    const early = await post(`/seller/orders/${id}/deliver`, food.owner, { code: '123456' })
-    expect(early.body.error.code).toBe('WRONG_STATE')
+    const mark = (who: Person | undefined, body: object) => post(`/admin/orders/${id}/delivered`, who, body)
+    expect((await mark(admin, { reason: 'рано' })).body.error.code).toBe('WRONG_STATE')
     await confirm(food, id)
-    await post(`/seller/orders/${id}/deliver`, food.owner, { code: (await receiptOf(id))?.code }).expect(204)
-    expect((await orders(buyer))[0]?.status).toBe('delivered')
+    const qr = (await receiptOf(id))?.qr
+
+    for (const who of [buyer, food.owner]) expect((await mark(who, { reason: 'я' })).status).toBe(403)
+    expect((await mark(undefined, { reason: 'я' })).status).toBe(401)
+    expect((await get('/admin/orders', food.owner)).status).toBe(403)
+    expect((await mark(admin, { reason: '  ' })).status).toBe(422)
+
+    const list = pageSchema(adminOrderSchema).parse((await get(`/admin/orders?id=${id}`, admin)).body.data).items
+    expect(list.map((order) => order.id)).toEqual([id])
+    expect(JSON.stringify(list)).not.toContain(qr)
+
+    expect((await mark(admin, { reason: 'У курьера сломался телефон' })).status).toBe(204)
+    expect((await mark(admin, { reason: 'ещё раз' })).status).toBe(409)
+    expect((await orders(buyer))[0]).toMatchObject({ status: 'delivered', receipt: null })
+    expect((await post('/seller/orders/scan', food.owner, { token: qr })).body.error.code).toBe('ALREADY_USED')
+    const journal = await pool.query("SELECT actor_id, entity_id, details FROM audit_log WHERE action = 'order.delivered_by_admin'")
+    expect(journal.rows).toHaveLength(1)
+    expect(journal.rows[0]).toMatchObject({ actor_id: admin.id, details: { reason: 'У курьера сломался телефон' } })
+    expect(String(journal.rows[0].entity_id)).toBe(id)
+  })
+
+  it('администратор не отмечает заказ своего магазина', async () => {
+    const { id } = await paidOrder(food)
+    await confirm(food, id)
+    await pool.query("INSERT INTO user_roles (user_id, role) VALUES ($1, 'admin')", [food.owner.id])
+    const refused = await post(`/admin/orders/${id}/delivered`, food.owner, { reason: 'сам' })
+    expect(refused.body.error.code).toBe('OWN_SHOP')
   })
 })
 

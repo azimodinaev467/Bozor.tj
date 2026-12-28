@@ -1,8 +1,8 @@
 import {
-  CODE_TRIES,
   CONFIRM_HOURS,
   DELIVERY_DAYS,
   RESERVE_MINUTES,
+  type AdminOrder,
   type BuyerOrder,
   type CheckoutInput,
   type CheckoutPreview,
@@ -255,7 +255,7 @@ export function createOrdersService(deps: {
   }
 
   const assertDeliverable = (order: OrderRow) => {
-    if (order.status === 'delivered') throw new AppError(409, 'ALREADY_USED', `QR и код заказа №${order.id} уже использованы`)
+    if (order.status === 'delivered') throw new AppError(409, 'ALREADY_USED', `QR заказа №${order.id} уже использован`)
     if (order.status !== 'processing') throw wrongState('Сначала подтвердите заказ')
   }
 
@@ -457,20 +457,22 @@ export function createOrdersService(deps: {
       return { orderId: order.id }
     },
 
-    async deliverByCode(userId: string, id: string, code: string): Promise<void> {
-      const order = await ownOrder(userId, id)
-      assertDeliverable(order)
-      // Попытка засчитывается до сравнения, поэтому параллельный перебор не обходит лимит.
-      const attempt = await pool.query<{ attempts: number }>(
-        `UPDATE orders SET receipt_code_attempts = receipt_code_attempts + 1
-         WHERE id = $1 AND status = 'processing' AND receipt_code_attempts < $2 RETURNING receipt_code_attempts AS attempts`,
-        [order.id, CODE_TRIES],
-      )
-      const used = attempt.rows[0]?.attempts
-      if (used === undefined) throw new AppError(429, 'CODE_LOCKED', 'Попытки кода закончились. Отсканируйте QR')
-      if (!receipts.matchesCode(code, order.id, order.nonce))
-        throw new AppError(422, 'BAD_CODE', `Неверный код. Осталось попыток: ${CODE_TRIES - used}`)
-      await withTransaction(pool, (client) => delivered(client, order, userId))
+    // QR отсканировать нельзя (сломался телефон): доставку отмечает администратор, причина пишется в журнал.
+    async deliverByAdmin(adminId: string, id: string, reason: string): Promise<void> {
+      const order = await repository.find(id)
+      if (!order) throw new NotFoundError()
+      if (order.ownerId === adminId) throw new AppError(403, 'OWN_SHOP', 'Заказ своего магазина отмечает другой администратор')
+      await withTransaction(pool, async (client) => {
+        await delivered(client, order, adminId)
+        await client.query(
+          "INSERT INTO audit_log (actor_id, action, entity, entity_id, details) VALUES ($1, 'order.delivered_by_admin', 'order', $2, $3)",
+          [adminId, order.id, { reason }],
+        )
+      })
+    },
+    async adminOrders(cursor?: string, id?: string) {
+      const list = await repository.waiting(cursor, id)
+      return { items: list.items.map(adminView), nextCursor: list.nextCursor }
     },
 
     async deliverySettings(userId: string): Promise<DeliveryInput> {
@@ -522,7 +524,7 @@ export function createOrdersService(deps: {
   }
 
   function buyerView(row: OrderRow): BuyerOrder {
-    // QR и код есть только у подтверждённого и ещё не полученного заказа.
+    // QR есть только у подтверждённого и ещё не полученного заказа.
     const waiting = row.status === 'processing'
     return {
       ...view(row),
@@ -532,14 +534,16 @@ export function createOrdersService(deps: {
       shopPhone: row.shopPhone,
       checkoutId: row.checkoutId,
       refunded: row.refunded,
-      receipt: waiting
-        ? { qr: receipts.qr(row.id, row.nonce), code: receipts.code(row.id, row.nonce), codeLocked: row.codeAttempts >= CODE_TRIES }
-        : null,
+      receipt: waiting ? { qr: receipts.qr(row.id, row.nonce) } : null,
     }
   }
 
   function sellerView(row: OrderRow): SellerOrder {
-    return { ...view(row), contact: row.contact, codeTriesLeft: CODE_TRIES - row.codeAttempts }
+    return { ...view(row), contact: row.contact }
+  }
+
+  function adminView(row: OrderRow): AdminOrder {
+    return { ...view(row), shopName: row.shopName, shopPhone: row.shopPhone, contact: row.contact }
   }
 }
 export type OrdersService = ReturnType<typeof createOrdersService>

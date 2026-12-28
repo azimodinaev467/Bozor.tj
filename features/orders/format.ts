@@ -5,7 +5,7 @@ export const STATUS: Record<OrderStatus, string> = {
   paid: 'Оплачен, ждёт магазин',
   processing: 'Подтверждён магазином',
   shipped: 'В пути',
-  delivered: 'Получен',
+  delivered: 'Доставлен и получен',
   cancelled: 'Отменён',
   refunded: 'Отменён, возврат денег',
 }

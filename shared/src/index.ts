@@ -308,7 +308,6 @@ export const favoritesSchema = z.array(productCardSchema)
 export const RESERVE_MINUTES = 30
 export const CONFIRM_HOURS = 24
 export const DELIVERY_DAYS = 3
-export const CODE_TRIES = 5
 
 export const orderStatusSchema = z.enum(['awaiting_payment', 'paid', 'processing', 'shipped', 'delivered', 'cancelled', 'refunded'])
 export type OrderStatus = z.infer<typeof orderStatusSchema>
@@ -394,21 +393,28 @@ export const buyerOrderSchema = z.object({
   checkoutId: idSchema,
   refunded: z.boolean(),
   // Есть только пока заказ ждёт получения.
-  receipt: z.object({ qr: z.string(), code: z.string(), codeLocked: z.boolean() }).nullable(),
+  receipt: z.object({ qr: z.string() }).nullable(),
 })
 export type BuyerOrder = z.infer<typeof buyerOrderSchema>
 
-// Продавец не получает ни QR, ни код: их показывает только покупатель.
+// Продавец не получает QR: его показывает только покупатель.
 export const sellerOrderSchema = z.object({
   ...orderBase,
   contact: z.object({ name: z.string(), phone: z.string(), address: z.string() }),
-  codeTriesLeft: z.number().int(),
 })
 export type SellerOrder = z.infer<typeof sellerOrderSchema>
 
 export const deliverByQrSchema = z.object({ token: z.string().min(1).max(200) })
-export const deliverByCodeSchema = z.object({ code: smsCodeSchema })
 export const cancelSchema = z.object({ reason: z.string().trim().min(1, 'Напишите причину').max(300, 'Не больше 300 символов') })
+
+// Заказ, по которому администратор может отметить доставку, если QR отсканировать не получается.
+export const adminOrderSchema = z.object({
+  ...orderBase,
+  shopName: z.string(),
+  shopPhone: z.string(),
+  contact: z.object({ name: z.string(), phone: z.string(), address: z.string() }),
+})
+export type AdminOrder = z.infer<typeof adminOrderSchema>
 
 // Сервер сам ходит по этому адресу, поэтому принимаются только известные службы push.
 const PUSH_HOSTS = ['fcm.googleapis.com', 'push.services.mozilla.com', 'push.apple.com', 'notify.windows.com']
@@ -441,7 +447,7 @@ export function notificationMessage(type: Notification['type'], payload: Notific
     case 'order.arrived':
       return { text: `Курьер магазина «${shopName}» на месте. Заказ №${orderId}.`, url: order }
     case 'order.delivered':
-      return { text: `Заказ №${orderId} получен. Спасибо за покупку!`, url: order }
+      return { text: `Заказ №${orderId} доставлен и получен. Спасибо за покупку!`, url: order }
     case 'order.cancelled':
       return { text: `Заказ №${orderId} отменён.${because}`, url: '/seller/orders' }
     case 'order.refunded':

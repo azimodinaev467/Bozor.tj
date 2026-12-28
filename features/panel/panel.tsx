@@ -9,6 +9,7 @@ import { secondary, wrap, surface } from '@/lib/styles'
 import { panelNav } from '@/features/demo/seed'
 import { useStore } from '@/features/demo/store'
 import { SharedModals } from '@/features/demo/shared-modals'
+import { AdminOrders } from '@/features/orders/admin-orders'
 import { PushReminder } from '@/features/push/push-reminder'
 import { AdminShops } from '@/features/sellers/admin-shops'
 import { useLogout } from '@/features/auth/api'
@@ -109,6 +110,8 @@ export function Panel({ admin }: { admin: boolean }) {
             <AdminApplications />
           ) : section === 'Подписки' ? (
             <AdminShops />
+          ) : section === 'Заказы' ? (
+            <AdminOrders />
           ) : (
             <>
               <p className="mb-4 text-sm text-muted">Демонстрационные данные: настоящие появятся на следующих этапах.</p>

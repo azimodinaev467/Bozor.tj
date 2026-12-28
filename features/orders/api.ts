@@ -1,6 +1,7 @@
 'use client'
 
 import {
+  adminOrderSchema,
   buyerOrderSchema,
   checkoutPreviewSchema,
   deliveryInputSchema,
@@ -22,6 +23,7 @@ export const orderKeys = {
   mine: ['orders'] as const,
   one: (id: string) => ['orders', id] as const,
   seller: ['seller', 'orders'] as const,
+  admin: ['admin', 'orders'] as const,
   delivery: ['seller', 'delivery'] as const,
 }
 
@@ -101,7 +103,7 @@ export const useSellerOrders = () =>
     getNextPageParam: (page) => page.nextCursor,
   })
 
-export type SellerAction = { kind: 'confirm' | 'arrived' } | { kind: 'cancel'; reason: string } | { kind: 'deliver'; code: string }
+export type SellerAction = { kind: 'confirm' | 'arrived' } | { kind: 'cancel'; reason: string }
 
 export function useSellerAction(id: string) {
   const client = useQueryClient()
@@ -116,6 +118,26 @@ export function useScan() {
   return useMutation({
     mutationFn: async (token: string) => z.object({ orderId: z.string() }).parse(await api('/seller/orders/scan', { token })),
     onSettled: () => client.invalidateQueries({ queryKey: orderKeys.seller }),
+  })
+}
+
+export const useAdminOrders = (id: string) =>
+  useInfiniteQuery({
+    queryKey: [...orderKeys.admin, id],
+    refetchInterval: REFRESH,
+    queryFn: async ({ pageParam }) => {
+      const query = new URLSearchParams({ ...(id ? { id } : {}), ...(pageParam ? { cursor: pageParam } : {}) })
+      return pageSchema(adminOrderSchema).parse(await api(`/admin/orders?${query}`))
+    },
+    initialPageParam: '',
+    getNextPageParam: (page) => page.nextCursor,
+  })
+
+export function useAdminDeliver(id: string) {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (reason: string) => api(`/admin/orders/${id}/delivered`, { reason }),
+    onSettled: () => client.invalidateQueries({ queryKey: orderKeys.admin }),
   })
 }
 

@@ -15,7 +15,7 @@ export function HomePage({ categories, products, tab }: { categories: PublicCate
   return (
     <>
       <h1 className="sr-only">Bozor.tj — маркетплейс Таджикистана</h1>
-      <section aria-label="Акция" className="relative isolate hidden overflow-hidden rounded-[28px] bg-header text-white lg:block">
+      <section aria-label="Акция" className="relative isolate hidden overflow-hidden rounded-[28px] bg-header text-header-ink lg:block">
         <img
           src="/bazar/bag-banner.webp"
           alt=""
@@ -24,14 +24,14 @@ export function HomePage({ categories, products, tab }: { categories: PublicCate
           className="pointer-events-none absolute right-[6%] bottom-0 -z-10 h-full w-auto drop-shadow-[0_16px_16px_var(--color-shadow-strong)]"
         />
         <div className="flex min-h-[220px] flex-col items-start justify-center px-6 py-7 sm:min-h-[320px] sm:px-12 lg:min-h-[380px] lg:px-16">
-          <p className="max-w-[10ch] text-[clamp(2rem,5vw,4.2rem)] leading-[1.02] font-extrabold tracking-[-0.03em] drop-shadow-sm sm:max-w-[14ch]">
+          <p className="max-w-[10ch] text-[clamp(2rem,5vw,4.2rem)] leading-[1.02] font-extrabold tracking-[-0.03em] sm:max-w-[14ch]">
             Больше возможностей
           </p>
           <p className="mt-2 text-base font-medium sm:mt-4 sm:text-xl">Покупай с комфортом</p>
           <Link
             href="/catalog"
             aria-label="Перейти в каталог"
-            className="mt-4 grid size-12 place-items-center rounded-full bg-header-control text-brand hover:bg-surface sm:mt-6"
+            className="mt-4 grid size-12 place-items-center rounded-full bg-brand text-white hover:bg-brand-dark sm:mt-6"
           >
             <Icon name="arrow" />
           </Link>
@@ -46,7 +46,10 @@ export function HomePage({ categories, products, tab }: { categories: PublicCate
         </div>
         <CategoryTiles categories={categories} />
       </section>
-      <section aria-label="Выгодные покупки" className="relative isolate mt-8 overflow-hidden rounded-[28px] bg-header text-white sm:mt-10">
+      <section
+        aria-label="Выгодные покупки"
+        className="relative isolate mt-8 overflow-hidden rounded-[28px] bg-header text-header-ink sm:mt-10"
+      >
         <img
           src="/bazar/gift.webp"
           alt=""
@@ -68,7 +71,7 @@ export function HomePage({ categories, products, tab }: { categories: PublicCate
         <Link
           href="/catalog?tab=sale"
           aria-label="Смотреть скидки"
-          className="absolute right-5 bottom-5 grid size-12 place-items-center rounded-full bg-header-control text-brand hover:bg-surface"
+          className="absolute right-5 bottom-5 grid size-12 place-items-center rounded-full bg-brand text-white hover:bg-brand-dark"
         >
           <Icon name="arrow" />
         </Link>

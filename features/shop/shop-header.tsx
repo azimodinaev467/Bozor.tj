@@ -17,7 +17,9 @@ export function ShopHeader({ query = '' }: { query?: string }) {
   const home = pathname === '/'
   return (
     <>
-      <header className={`relative isolate overflow-hidden rounded-b-[28px] bg-header text-white lg:hidden ${home ? 'h-[300px]' : ''}`}>
+      <header
+        className={`relative isolate overflow-hidden rounded-b-[28px] bg-header text-header-ink lg:hidden ${home ? 'h-[300px]' : ''}`}
+      >
         <div className={`grid gap-3 px-4 pt-4 ${home ? '' : 'pb-5'}`}>
           <div className="flex items-center justify-between">
             <Link
@@ -37,7 +39,7 @@ export function ShopHeader({ query = '' }: { query?: string }) {
             </Link>
           </div>
           <Form action="/search" role="search" className="flex h-11 items-center gap-2 rounded-full bg-header-control pr-4 pl-1 text-ink">
-            <button aria-label="Найти" className="grid size-11 shrink-0 cursor-pointer place-items-center text-header-from">
+            <button aria-label="Найти" className="grid size-11 shrink-0 cursor-pointer place-items-center text-header-ink">
               <Icon name="search" size={20} />
             </button>
             <input
@@ -51,7 +53,7 @@ export function ShopHeader({ query = '' }: { query?: string }) {
           </Form>
           {home && (
             <>
-              <div className="mt-3 justify-self-start drop-shadow-[0_2px_6px_var(--color-shadow-strong)]">
+              <div className="mt-3 justify-self-start">
                 <p className="text-[26px] leading-[1.15] font-bold">
                   Больше
                   <br />
@@ -61,7 +63,7 @@ export function ShopHeader({ query = '' }: { query?: string }) {
                 <Link
                   href="/catalog"
                   aria-label="Перейти в каталог"
-                  className="mt-3 grid size-9 place-items-center rounded-full bg-header-control text-header-from"
+                  className="mt-3 grid size-9 place-items-center rounded-full bg-brand text-white"
                 >
                   <Icon name="arrow" size={18} />
                 </Link>
@@ -75,7 +77,7 @@ export function ShopHeader({ query = '' }: { query?: string }) {
           )}
         </div>
       </header>
-      <header className="hidden bg-header text-white lg:block">
+      <header className="hidden bg-header text-header-ink lg:block">
         <div className={`${wrap} flex flex-wrap items-center gap-x-4 gap-y-2 pt-4 pb-5 lg:flex-nowrap lg:gap-x-8 lg:py-4`}>
           <Link href="/" prefetch aria-label="Bozor.tj — главная">
             <Logo />
@@ -87,7 +89,7 @@ export function ShopHeader({ query = '' }: { query?: string }) {
                 href={href}
                 prefetch={signedIn || isPublic(href)}
                 aria-current={isCurrent(pathname, href) ? 'page' : undefined}
-                className={`flex min-h-11 items-center rounded-2xl px-3 text-sm font-semibold hover:bg-header-active ${isCurrent(pathname, href) ? 'bg-header-active' : ''}`}
+                className={`flex min-h-11 items-center rounded-2xl px-3 text-sm font-semibold ${isCurrent(pathname, href) ? 'bg-brand text-white' : 'hover:bg-header-active'}`}
               >
                 {label}
               </Link>
@@ -98,7 +100,7 @@ export function ShopHeader({ query = '' }: { query?: string }) {
             role="search"
             className="order-3 flex h-12 w-full min-w-0 items-center gap-2 rounded-full bg-header-control px-4 text-ink lg:order-none lg:max-w-xl lg:flex-1"
           >
-            <button aria-label="Найти" className="grid size-11 shrink-0 cursor-pointer place-items-center text-header-from">
+            <button aria-label="Найти" className="grid size-11 shrink-0 cursor-pointer place-items-center text-header-ink">
               <Icon name="search" size={20} />
             </button>
             <input

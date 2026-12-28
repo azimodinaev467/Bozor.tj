@@ -63,7 +63,7 @@ export function ProductCard({ p }: { p: Card }) {
             }
             disabled={!p.inStock}
             aria-label={`В корзину: ${p.title}`}
-            className="grid size-11 shrink-0 cursor-pointer place-items-center rounded-2xl bg-soft text-brand hover:bg-brand hover:text-white"
+            className="grid size-11 shrink-0 cursor-pointer place-items-center rounded-2xl bg-brand text-white hover:bg-brand-dark"
           >
             <Icon name="cart" size={20} />
           </button>

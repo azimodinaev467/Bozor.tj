@@ -1,4 +1,4 @@
-const style = 'text-[28px] leading-none font-extrabold tracking-[-0.04em] text-white sm:text-[32px]'
+const style = 'text-[28px] leading-none font-extrabold tracking-[-0.04em] text-header-ink sm:text-[32px]'
 const name = (
   <>
     Bozor<span>.tj</span>

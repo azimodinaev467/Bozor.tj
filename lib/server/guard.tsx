@@ -6,12 +6,19 @@ import { Forbidden } from '@/components/forbidden'
 import { safeNext } from '@/lib/safe-next'
 import { getSession } from './session'
 
-export async function Guard({ role, children }: { role?: Role; children: ReactNode }) {
+interface Props {
+  role?: Role
+  // Кому страница закрыта, даже если он вошёл.
+  deny?: Role
+  children: ReactNode
+}
+
+export async function Guard({ role, deny, children }: Props) {
   const user = await getSession()
   if (!user) {
     const path = safeNext((await headers()).get('x-pathname'))
     redirect(`/login?next=${encodeURIComponent(path)}`)
   }
-  if (role && !user.roles.includes(role)) return <Forbidden />
+  if ((role && !user.roles.includes(role)) || (deny && user.roles.includes(deny))) return <Forbidden />
   return children
 }

@@ -63,6 +63,19 @@ describe('закрытые страницы', () => {
   })
 })
 
+describe('открытие магазина', () => {
+  const props = async () =>
+    ((await pages['../app/(protected)/profile/shop/page.tsx']?.()) as { default: () => GuardElement }).default().props
+
+  it('админу закрыто, покупателю открыто', async () => {
+    const guard = await props()
+    session(user('buyer', 'admin'))
+    expect(((await Guard(guard)) as ReactElement).type).toBe(Forbidden)
+    session(user('buyer'))
+    expect(await Guard(guard)).toBe(guard.children)
+  })
+})
+
 describe('middleware', () => {
   it.each(['/admin', '/admin/payments', '/seller', '/seller/orders', '/profile', '/cart', '/favorites', '/chats'])(
     'гость на %s уходит на вход',

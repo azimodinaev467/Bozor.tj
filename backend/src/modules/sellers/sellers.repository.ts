@@ -81,7 +81,7 @@ export function createSellersRepository(pool: pg.Pool) {
     },
 
     // Блокировка строки: из двух одновременных решений проходит одно.
-    review(id: string, adminId: string, rejectReason: string | null): Promise<'done' | 'missing' | 'reviewed'> {
+    review(id: string, adminId: string, rejectReason: string | null): Promise<'done' | 'missing' | 'reviewed' | 'admin'> {
       return withTransaction(pool, async (client) => {
         const { rows } = await client.query<{ userId: string; shopName: string; status: ApplicationStatus; delivery: Delivery }>(
           `SELECT user_id AS "userId", shop_name AS "shopName", status, delivery
@@ -92,6 +92,11 @@ export function createSellersRepository(pool: pg.Pool) {
         if (!application) return 'missing'
         if (application.status !== 'pending') return 'reviewed'
         const status = rejectReason === null ? 'approved' : 'rejected'
+        // Заявитель мог стать админом, пока заявка ждала: такую можно только отклонить.
+        if (status === 'approved') {
+          const admin = await client.query("SELECT 1 FROM user_roles WHERE user_id = $1 AND role = 'admin'", [application.userId])
+          if (admin.rowCount) return 'admin'
+        }
         await client.query(
           'UPDATE seller_applications SET status = $2, reject_reason = $3, reviewed_by = $4, reviewed_at = now() WHERE id = $1',
           [id, status, rejectReason, adminId],

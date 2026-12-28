@@ -2,6 +2,7 @@
 
 import Link from 'next/link'
 import { BusyButton } from '@/components/busy'
+import { Icon } from '@/components/icon'
 import { primary, secondary, surface } from '@/lib/styles'
 import { useLogout, useMe } from './api'
 import { AvatarField } from './avatar-field'
@@ -43,7 +44,17 @@ export function ProfileCard() {
 
 export function SellerPromo() {
   const me = useMe()
-  if (me.isPending || me.data?.roles.includes('seller')) return null
+  const roles = me.data?.roles
+  if (me.isPending) return null
+  if (roles?.includes('seller'))
+    return (
+      <Link href="/seller" className={`${primary} mb-5 w-full sm:w-auto`}>
+        <Icon name="box" size={20} />
+        Мой магазин
+      </Link>
+    )
+  // Администратор не открывает магазин.
+  if (roles?.includes('admin')) return null
   return (
     <div className={`${surface} mb-5 flex flex-wrap items-center gap-3 p-4`}>
       <p className="mr-auto min-w-48 flex-1 text-sm font-semibold">
@@ -60,7 +71,6 @@ export function RoleLinks() {
   const roles = useMe().data?.roles ?? []
   const links = [
     roles.length > 0 && { href: '/profile/notifications', label: 'Уведомления' },
-    roles.includes('seller') && { href: '/seller', label: 'Кабинет продавца' },
     roles.includes('admin') && { href: '/admin', label: 'Админ-панель' },
   ].filter((link) => link !== false)
   return (

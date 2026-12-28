@@ -6,7 +6,7 @@ export const metadata = privateMeta('Открыть магазин', 'Заявк
 
 export default function Page() {
   return (
-    <Guard>
+    <Guard deny="admin">
       <BecomeSeller />
     </Guard>
   )

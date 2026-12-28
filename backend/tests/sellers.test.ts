@@ -187,6 +187,28 @@ describe('заявка', () => {
   })
 })
 
+describe('администратор и магазин', () => {
+  it('заявка от админа не принимается, лишних файлов нет', async () => {
+    const admin = await signIn('Админ', 'admin')
+    const before = (await readdir(uploadDir)).length
+    const refused = await submit(admin.cookie).attach('logo', await png(), 'a.png')
+    expect(refused.status).toBe(403)
+    expect(refused.body.error.code).toBe('ADMIN_CANNOT_SELL')
+    expect((await pool.query('SELECT 1 FROM seller_applications')).rowCount).toBe(0)
+    expect((await readdir(uploadDir)).length).toBe(before)
+  })
+
+  it('если заявитель стал админом, заявку нельзя одобрить, только отклонить', async () => {
+    const admin = await signIn('Админ', 'admin')
+    const applicant = await signIn('Заявитель')
+    const id = (await submit(applicant.cookie).expect(201)).body.data.id as string
+    await pool.query("INSERT INTO user_roles (user_id, role) VALUES ($1, 'admin')", [applicant.id])
+    expect((await post(`/admin/applications/${id}/approve`, admin.cookie)).status).toBe(403)
+    expect((await pool.query('SELECT 1 FROM shops')).rowCount).toBe(0)
+    expect((await post(`/admin/applications/${id}/reject`, admin.cookie).send({ reason: 'Вы администратор' })).status).toBe(204)
+  })
+})
+
 describe('решение админа', () => {
   it('одобрение создаёт магазин, роль, уведомление и запись в журнале — один раз', async () => {
     const admin = await signIn('Админ', 'admin')

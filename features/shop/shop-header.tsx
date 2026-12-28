@@ -78,7 +78,7 @@ export function ShopHeader({ query = '' }: { query?: string }) {
                 </Link>
               </div>
               <img
-                src="/bazar/bag-banner.webp"
+                src="/bazar/bag-soft.webp"
                 alt=""
                 className="pointer-events-none absolute right-4 bottom-4 h-[140px] w-auto drop-shadow-[0_10px_10px_var(--color-shadow-strong)]"
               />

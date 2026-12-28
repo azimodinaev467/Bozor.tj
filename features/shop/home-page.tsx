@@ -25,7 +25,7 @@ export function HomePage({ categories, products, tab, seller }: Props) {
       <h1 className="sr-only">Bozor.tj — маркетплейс Таджикистана</h1>
       <section aria-label="Акция" className="relative isolate hidden overflow-hidden rounded-[28px] bg-header text-header-ink lg:block">
         <img
-          src="/bazar/bag-banner.webp"
+          src="/bazar/bag-soft.webp"
           alt=""
           loading="lazy"
           fetchPriority="high"
@@ -65,7 +65,7 @@ export function HomePage({ categories, products, tab, seller }: Props) {
         className="relative isolate mt-8 overflow-hidden rounded-[28px] bg-header text-header-ink sm:mt-10"
       >
         <img
-          src="/bazar/gift.webp"
+          src="/bazar/gift-soft.webp"
           alt=""
           loading="lazy"
           className="pointer-events-none absolute right-2 bottom-1 -z-10 h-[80%] w-auto drop-shadow-[0_12px_12px_var(--color-shadow-strong)] sm:right-[8%] sm:h-[92%]"

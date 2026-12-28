@@ -1,23 +1,14 @@
-import { productIdFromSlug, productPath } from '@bozor/shared'
 import type { Metadata } from 'next'
-import { notFound, permanentRedirect } from 'next/navigation'
 import { breadcrumbs, JsonLd } from '@/components/json-ld'
 import { ProductView } from '@/features/shop/product-view'
 import { ShopFrame } from '@/features/shop/shop-frame'
 import { money } from '@/lib/format'
 import { absolute, excerpt, pageMeta } from '@/lib/seo'
-import { getProduct } from '@/lib/server/catalog'
+import { requireProduct } from '@/lib/server/require'
 
 type Props = { params: Promise<{ slug: string }> }
 
-// Скрытый, удалённый или несуществующий товар — настоящий 404.
-async function load({ params }: Props) {
-  const { slug } = await params
-  const id = productIdFromSlug(slug)
-  const product = id ? await getProduct(id) : null
-  if (!product) notFound()
-  return { slug, product, path: productPath(product.id, product.title) }
-}
+const load = async ({ params }: Props) => requireProduct((await params).slug)
 
 export async function generateMetadata(props: Props): Promise<Metadata> {
   const { product, path } = await load(props)
@@ -30,9 +21,7 @@ export async function generateMetadata(props: Props): Promise<Metadata> {
 }
 
 export default async function Page(props: Props) {
-  const { slug, product, path } = await load(props)
-  // Старый адрес или прежнее название — один раз и навсегда на новый.
-  if (slug !== path.slice('/product/'.length)) permanentRedirect(path)
+  const { product, path } = await load(props)
   return (
     <ShopFrame>
       <JsonLd

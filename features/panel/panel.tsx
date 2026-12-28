@@ -1,5 +1,6 @@
 'use client'
 
+import Link from 'next/link'
 import { Icon } from '@/components/icon'
 import { Logo } from '@/components/logo'
 import { secondary, wrap, surface } from '@/lib/styles'
@@ -26,12 +27,13 @@ export function Panel({ admin }: { admin: boolean }) {
           <Logo onClick={() => panelGo('Обзор')} />
           <div className="flex items-center gap-2">
             <span className="hidden text-sm font-semibold sm:inline">{admin ? 'Администратор' : `Продавец · ${shopName}`}</span>
-            <button
-              onClick={() => window.location.assign('/')}
-              className="min-h-11 cursor-pointer rounded-2xl bg-header-active px-4 text-sm font-semibold hover:bg-black/25"
+            <Link
+              href="/"
+              prefetch={false}
+              className="flex min-h-11 cursor-pointer items-center rounded-2xl bg-header-active px-4 text-sm font-semibold hover:bg-black/25"
             >
               На сайт
-            </button>
+            </Link>
             <button
               onClick={() => logout.mutate()}
               className="min-h-11 cursor-pointer rounded-2xl bg-header-active px-4 text-sm font-semibold hover:bg-black/25"

@@ -1,9 +1,10 @@
-import { Loading } from '@/components/query-state'
+import { GridSkeleton } from '@/components/skeleton'
+import { ShopFrame } from '@/features/shop/shop-frame'
 
-export default function Page() {
+export default function Loading() {
   return (
-    <div className="min-h-screen bg-canvas text-ink">
-      <Loading />
-    </div>
+    <ShopFrame>
+      <GridSkeleton />
+    </ShopFrame>
   )
 }

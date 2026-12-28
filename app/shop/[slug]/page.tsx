@@ -2,10 +2,10 @@ import type { Metadata } from 'next'
 import { breadcrumbs, JsonLd } from '@/components/json-ld'
 import { excerpt, listPath, pageMeta } from '@/lib/seo'
 import { productQuerySchema } from '@bozor/shared'
-import { notFound } from 'next/navigation'
 import { CatalogView } from '@/features/shop/catalog-view'
 import { ShopFrame } from '@/features/shop/shop-frame'
-import { getProducts, getShop } from '@/lib/server/catalog'
+import { getProducts } from '@/lib/server/catalog'
+import { requireShop } from '@/lib/server/require'
 import { surface } from '@/lib/styles'
 
 interface Props {
@@ -14,8 +14,7 @@ interface Props {
 }
 
 export async function generateMetadata({ params, searchParams }: Props): Promise<Metadata> {
-  const shop = await getShop((await params).slug)
-  if (!shop) notFound()
+  const shop = await requireShop((await params).slug)
   const query = productQuerySchema.parse(await searchParams)
   return pageMeta({
     title: query.page > 1 ? `${shop.name}, страница ${query.page}` : `${shop.name} — магазин в городе ${shop.city}`,
@@ -26,9 +25,9 @@ export async function generateMetadata({ params, searchParams }: Props): Promise
 }
 
 export default async function Page({ params, searchParams }: Props) {
-  const shop = await getShop((await params).slug)
-  if (!shop) notFound()
+  const { slug } = await params
   const query = productQuerySchema.parse(await searchParams)
+  const [shop, list] = await Promise.all([requireShop(slug), getProducts({ ...query, shop: slug })])
   return (
     <ShopFrame>
       <JsonLd
@@ -48,7 +47,7 @@ export default async function Page({ params, searchParams }: Props) {
           <p className="mt-1">{shop.description}</p>
         </div>
       </div>
-      <CatalogView title={shop.name} path={`/shop/${shop.slug}`} query={query} list={await getProducts({ ...query, shop: shop.slug })} />
+      <CatalogView title={shop.name} path={`/shop/${shop.slug}`} query={query} list={list} />
     </ShopFrame>
   )
 }

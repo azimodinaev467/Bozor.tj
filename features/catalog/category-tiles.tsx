@@ -1,12 +1,12 @@
 import type { PublicCategory } from '@bozor/shared'
 import Image from 'next/image'
-import Link from 'next/link'
+import { IntentLink } from '@/components/intent-link'
 
 export function CategoryTiles({ categories }: { categories: PublicCategory[] }) {
   return (
     <div className="grid grid-cols-3 gap-x-2.5 gap-y-4 sm:gap-x-5 sm:gap-y-5 md:grid-cols-5">
       {categories.map((category) => (
-        <Link key={category.id} href={`/category/${category.slug}`} className="group min-w-0 text-center">
+        <IntentLink key={category.id} href={`/category/${category.slug}`} className="group min-w-0 text-center">
           <span className="block aspect-square overflow-hidden rounded-2xl border border-line shadow-[0_8px_20px_-12px_var(--color-shadow-strong)] sm:rounded-[28px]">
             <Image
               src={category.image}
@@ -18,7 +18,7 @@ export function CategoryTiles({ categories }: { categories: PublicCategory[] }) 
             />
           </span>
           <span className="mt-1.5 block text-[13px] font-bold sm:text-base">{category.name}</span>
-        </Link>
+        </IntentLink>
       ))}
     </div>
   )

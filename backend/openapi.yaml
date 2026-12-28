@@ -209,6 +209,53 @@ paths:
       security: [{ session: [] }]
       responses:
         '204': { description: Готово }
+  /api/v1/cart:
+    get:
+      summary: Своя корзина
+      security: [{ session: [] }]
+      responses:
+        '200': { description: Товары с количеством }
+  /api/v1/cart/{id}:
+    post:
+      summary: Добавить одну штуку
+      security: [{ session: [] }]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      responses:
+        '204': { description: Готово }
+        '404': { description: Товара нет или он скрыт }
+        '409': { description: Больше нет в наличии }
+    put:
+      summary: Задать количество (qty)
+      security: [{ session: [] }]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      responses:
+        '204': { description: Готово }
+        '409': { description: Больше нет в наличии }
+    delete:
+      summary: Убрать из корзины
+      security: [{ session: [] }]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      responses:
+        '204': { description: Готово }
+  /api/v1/me/favorites:
+    get:
+      summary: Избранное (до 200)
+      security: [{ session: [] }]
+      responses:
+        '200': { description: Карточки товаров }
+  /api/v1/me/favorites/{id}:
+    put:
+      summary: Добавить в избранное
+      security: [{ session: [] }]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      responses:
+        '204': { description: Готово }
+    delete:
+      summary: Убрать из избранного
+      security: [{ session: [] }]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      responses:
+        '204': { description: Готово }
   /api/v1/sitemap:
     get:
       summary: Видимые товары и магазины для sitemap.xml

@@ -13,19 +13,20 @@ import { subscriptionUntil } from '../sellers/sellers.repository'
 import { imageUrl, logoUrl } from '../uploads/images'
 
 // Покупателю виден только живой товар работающего магазина с действующей подпиской.
-const VISIBLE = `p.status = 'active' AND s.status = 'active' AND u.blocked_at IS NULL AND ${subscriptionUntil('s.id')} IS NOT NULL`
-const FROM = `FROM products p
+export const VISIBLE = `p.status = 'active' AND s.status = 'active' AND u.blocked_at IS NULL AND ${subscriptionUntil('s.id')} IS NOT NULL`
+export const FROM = `FROM products p
   JOIN shops s ON s.id = p.shop_id
   JOIN users u ON u.id = s.owner_id
   JOIN categories c ON c.id = p.category_id`
 const SALES = `(SELECT COALESCE(sum(i.qty), 0) FROM order_items i JOIN orders o ON o.id = i.order_id
   WHERE i.product_id = p.id AND o.status IN ('paid', 'processing', 'shipped', 'delivered'))`
-const CARD = `p.id, p.title, p.price, p.old_price AS "oldPrice", s.name AS "shopName", p.stock IS DISTINCT FROM 0 AS "inStock"`
+export const THUMB = `(SELECT thumb_key FROM product_images WHERE product_id = p.id ORDER BY sort LIMIT 1) AS thumb`
+export const CARD = `p.id, p.title, p.price, p.old_price AS "oldPrice", s.name AS "shopName", p.stock IS DISTINCT FROM 0 AS "inStock"`
 const DELIVERY = `json_build_object(
   'self', (SELECT json_build_object('price', price, 'areas', areas) FROM delivery_options WHERE shop_id = s.id AND type = 'delivery'),
   'pickup', EXISTS (SELECT 1 FROM delivery_options WHERE shop_id = s.id AND type = 'pickup'))`
 
-interface CardRow {
+export interface CardRow {
   id: string
   title: string
   price: string
@@ -35,7 +36,7 @@ interface CardRow {
   thumb: string | null
 }
 
-const toCard = ({ price, oldPrice, thumb, ...row }: CardRow): ProductCard => ({
+export const toCard = ({ price, oldPrice, thumb, ...row }: CardRow): ProductCard => ({
   ...row,
   price: Number(price),
   oldPrice: oldPrice === null ? null : Number(oldPrice),
@@ -131,7 +132,7 @@ export function createProductsRepository(pool: pg.Pool) {
       const count = await pool.query<{ total: number }>(`SELECT count(*)::int AS total ${FROM} WHERE ${condition}`, values)
       const total = count.rows[0]?.total ?? 0
       const { rows } = await pool.query<CardRow>(
-        `SELECT ${CARD}, (SELECT thumb_key FROM product_images WHERE product_id = p.id ORDER BY sort LIMIT 1) AS thumb
+        `SELECT ${CARD}, ${THUMB}
          ${FROM} WHERE ${condition} ORDER BY ${order}
          LIMIT ${param(PAGE_SIZE)} OFFSET ${param((query.page - 1) * PAGE_SIZE)}`,
         values,

@@ -3,10 +3,16 @@
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { Icon } from '@/components/icon'
-import { buyerNav, isCurrent } from './nav'
+import { useCart, useFavorites } from '@/features/saved/api'
+import { useMe } from '@/features/auth/api'
+import { buyerNav, isCurrent, isPublic } from './nav'
 
 export function BottomNav() {
   const pathname = usePathname()
+  const signedIn = !!useMe().data
+  // Корзина и избранное берутся заранее, чтобы открываться без ожидания.
+  useCart()
+  useFavorites()
   return (
     <nav aria-label="Нижнее меню" className="fixed inset-x-0 bottom-0 z-10 grid h-16 grid-cols-5 border-t border-line bg-canvas lg:hidden">
       {buyerNav.map(([label, icon, href]) => {
@@ -15,7 +21,7 @@ export function BottomNav() {
           <Link
             key={href}
             href={href}
-            prefetch={false}
+            prefetch={signedIn || isPublic(href)}
             aria-current={active ? 'page' : undefined}
             className={`flex h-16 flex-col items-center justify-center gap-1 text-xs ${active ? 'font-bold text-brand' : 'text-muted'}`}
           >

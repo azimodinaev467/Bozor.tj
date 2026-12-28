@@ -1,7 +1,7 @@
 import { mkdtemp, readdir, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { productListSchema, productSchema, sellerProductSchema, sitemapSchema, type Role } from '@bozor/shared'
+import { cartSchema, favoritesSchema, productListSchema, productSchema, sellerProductSchema, sitemapSchema, type Role } from '@bozor/shared'
 import { Redis } from 'ioredis'
 import type pg from 'pg'
 import { pino } from 'pino'
@@ -246,5 +246,63 @@ describe('поисковики и ссылки', () => {
     expect(jpeg.headers['content-type']).toBe('image/jpeg')
     expect((await get('/uploads/og/00000000-0000-0000-0000-000000000000.jpg')).status).toBe(404)
     expect((await get('/uploads/og/..%2F..%2F.env.jpg')).status).toBe(404)
+  })
+})
+
+describe('корзина и избранное', () => {
+  const cart = async (who: Person) => cartSchema.parse((await get('/cart', who)).body.data)
+  const favorites = async (who: Person) => favoritesSchema.parse((await get('/me/favorites', who)).body.data)
+  const put = (path: string, who?: Person) => {
+    const call = request(app)
+      .put(`/api/v1${path}`)
+      .set('Cookie', who?.cookie ?? '')
+    return call.set('Origin', ORIGIN)
+  }
+
+  it('добавляет, меняет количество в пределах остатка и убирает', async () => {
+    const id = (await publish(seller, { stock: '2' })).body.data.id as string
+    expect((await send('post', `/cart/${id}`, buyer)).status).toBe(204)
+    expect((await send('post', `/cart/${id}`, buyer)).status).toBe(204)
+    expect((await send('post', `/cart/${id}`, buyer)).body.error.code).toBe('OUT_OF_STOCK')
+    expect((await put(`/cart/${id}`, buyer).send({ qty: 3 })).status).toBe(409)
+    expect((await put(`/cart/${id}`, buyer).send({ qty: 0 })).status).toBe(422)
+    expect((await put(`/cart/${id}`, buyer).send({ qty: 1 })).status).toBe(204)
+    expect(await cart(buyer)).toMatchObject([{ id, qty: 1, stock: 2, price: 50 }])
+    expect((await send('delete', `/cart/${id}`, buyer)).status).toBe(204)
+    expect(await cart(buyer)).toEqual([])
+  })
+
+  it('одновременные добавления не превышают остаток', async () => {
+    const id = (await publish(seller, { stock: '3' })).body.data.id as string
+    const results = await Promise.all(Array.from({ length: 8 }, () => send('post', `/cart/${id}`, buyer)))
+    expect(results.filter((r) => r.status === 204)).toHaveLength(3)
+    expect((await cart(buyer))[0]?.qty).toBe(3)
+  })
+
+  it('чужие корзина и избранное не видны и не меняются', async () => {
+    const id = (await publish(seller)).body.data.id as string
+    await send('post', `/cart/${id}`, buyer)
+    await put(`/me/favorites/${id}`, buyer)
+    await put(`/me/favorites/${id}`, buyer)
+    expect(await favorites(buyer)).toHaveLength(1)
+    expect(await cart(rival)).toEqual([])
+    await send('delete', `/cart/${id}`, rival)
+    await send('delete', `/me/favorites/${id}`, rival)
+    expect([(await cart(buyer)).length, (await favorites(buyer)).length]).toEqual([1, 1])
+    await send('delete', `/me/favorites/${id}`, buyer)
+    expect(await favorites(buyer)).toEqual([])
+  })
+
+  it('гость получает 401, скрытый и неизвестный товар — 404', async () => {
+    const id = (await publish(seller)).body.data.id as string
+    for (const path of ['/cart', '/me/favorites']) expect((await get(path)).status, path).toBe(401)
+    expect((await send('post', `/cart/${id}`)).status).toBe(401)
+    expect((await put(`/me/favorites/${id}`)).status).toBe(401)
+    await send('post', `/cart/${id}`, buyer)
+    await send('delete', `/admin/shops/${shopId}/subscription`, admin)
+    expect(await cart(buyer)).toEqual([])
+    expect((await send('post', `/cart/${id}`, buyer)).status).toBe(404)
+    expect((await put('/me/favorites/999999', buyer)).status).toBe(404)
+    expect((await send('post', '/cart/abc', buyer)).status).toBe(404)
   })
 })

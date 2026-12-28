@@ -279,3 +279,12 @@ export const sitemapSchema = z.object({
   products: z.array(z.object({ id: idSchema, title: z.string(), updatedAt: z.string() })),
   shops: z.array(z.object({ slug: z.string() })),
 })
+
+export const CART_LIMIT = 100
+export const FAVORITES_LIMIT = 200
+export const QTY_MAX = 999
+export const cartItemSchema = productCardSchema.extend({ qty: z.number().int(), stock: z.number().int().nullable() })
+export type CartItem = z.infer<typeof cartItemSchema>
+export const cartSchema = z.array(cartItemSchema)
+export const cartQtySchema = z.object({ qty: z.number().int().min(1).max(QTY_MAX) })
+export const favoritesSchema = z.array(productCardSchema)

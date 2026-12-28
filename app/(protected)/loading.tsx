@@ -1,7 +1,9 @@
+import { ListSkeleton } from '@/components/skeleton'
+
 export default function Loading() {
   return (
-    <div role="status" className="grid min-h-screen place-items-center bg-canvas text-muted">
-      Загрузка…
-    </div>
+    <main className="mx-auto min-h-screen w-full max-w-xl bg-canvas p-4 sm:py-8">
+      <ListSkeleton />
+    </main>
   )
 }

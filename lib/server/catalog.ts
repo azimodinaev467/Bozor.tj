@@ -12,15 +12,17 @@ import { z } from 'zod'
 
 const API_URL = process.env.API_URL || 'http://localhost:4000'
 
-// Без кэша: новое объявление видно сразу. null — не найдено.
-async function load<T extends z.ZodType>(path: string, schema: T): Promise<z.output<T> | null> {
-  const response = await fetch(`${API_URL}/api/v1${path}`, { cache: 'no-store' })
+// Товары без кэша: новое объявление видно сразу. null — не найдено.
+async function load<T extends z.ZodType>(path: string, schema: T, revalidate?: number): Promise<z.output<T> | null> {
+  const response = await fetch(`${API_URL}/api/v1${path}`, revalidate ? { next: { revalidate } } : { cache: 'no-store' })
   if (response.status === 404) return null
   if (!response.ok) throw new Error(`API ответил ${response.status}`)
   return schema.parse((await response.json()).data)
 }
 
-export const getCategories = cache(async (): Promise<PublicCategory[]> => (await load('/categories', z.array(publicCategorySchema))) ?? [])
+export const getCategories = cache(
+  async (): Promise<PublicCategory[]> => (await load('/categories', z.array(publicCategorySchema), 60)) ?? [],
+)
 
 export async function getProducts(query: Partial<ProductQuery>) {
   const params = new URLSearchParams()

@@ -2,6 +2,7 @@ import type { Metadata } from 'next'
 import { Inter } from 'next/font/google'
 import { QueryProvider } from '@/features/providers/query-provider'
 import { SITE_URL } from '@/lib/seo'
+import { NoticeProvider } from '@/features/shop/notice'
 import './globals.css'
 
 // Шрифт лежит на нашем сервере и не задерживает показ страницы.
@@ -18,7 +19,9 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html lang="ru" className={inter.variable}>
       <body>
-        <QueryProvider>{children}</QueryProvider>
+        <QueryProvider>
+          <NoticeProvider>{children}</NoticeProvider>
+        </QueryProvider>
       </body>
     </html>
   )

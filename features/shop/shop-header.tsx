@@ -3,15 +3,17 @@
 import Link from 'next/link'
 import { Icon } from '@/components/icon'
 import { Logo } from '@/components/logo'
+import { useMe } from '@/features/auth/api'
 import Form from 'next/form'
 import { usePathname } from 'next/navigation'
 import { wrap } from '@/lib/styles'
-import { deskNav, isCurrent } from './nav'
+import { deskNav, isCurrent, isPublic } from './nav'
 
 const round = 'grid size-11 cursor-pointer place-items-center rounded-full hover:bg-header-active'
 
 export function ShopHeader({ query = '' }: { query?: string }) {
   const pathname = usePathname()
+  const signedIn = !!useMe().data
   const home = pathname === '/'
   return (
     <>
@@ -27,6 +29,7 @@ export function ShopHeader({ query = '' }: { query?: string }) {
             </Link>
             <Link
               href="/profile/notifications"
+              prefetch={signedIn}
               aria-label="Уведомления"
               className="grid size-11 cursor-pointer place-items-center rounded-full hover:bg-header-active"
             >
@@ -74,7 +77,7 @@ export function ShopHeader({ query = '' }: { query?: string }) {
       </header>
       <header className="hidden bg-header text-white lg:block">
         <div className={`${wrap} flex flex-wrap items-center gap-x-4 gap-y-2 pt-4 pb-5 lg:flex-nowrap lg:gap-x-8 lg:py-4`}>
-          <Link href="/" aria-label="Bozor.tj — главная">
+          <Link href="/" prefetch aria-label="Bozor.tj — главная">
             <Logo />
           </Link>
           <nav aria-label="Основное меню" className="hidden items-center gap-1 lg:flex">
@@ -82,7 +85,7 @@ export function ShopHeader({ query = '' }: { query?: string }) {
               <Link
                 key={href}
                 href={href}
-                prefetch={false}
+                prefetch={signedIn || isPublic(href)}
                 aria-current={isCurrent(pathname, href) ? 'page' : undefined}
                 className={`flex min-h-11 items-center rounded-2xl px-3 text-sm font-semibold hover:bg-header-active ${isCurrent(pathname, href) ? 'bg-header-active' : ''}`}
               >
@@ -108,13 +111,13 @@ export function ShopHeader({ query = '' }: { query?: string }) {
             />
           </Form>
           <div className="ml-auto flex items-center gap-1 lg:ml-0">
-            <Link href="/favorites" prefetch={false} aria-label="Избранное" className={round}>
+            <Link href="/favorites" prefetch={signedIn} aria-label="Избранное" className={round}>
               <Icon name="heart" size={25} />
             </Link>
-            <Link href="/cart" prefetch={false} aria-label="Корзина" className={round}>
+            <Link href="/cart" prefetch={signedIn} aria-label="Корзина" className={round}>
               <Icon name="cart" size={25} />
             </Link>
-            <Link href="/profile" prefetch={false} aria-label="Профиль" className={round}>
+            <Link href="/profile" prefetch={signedIn} aria-label="Профиль" className={round}>
               <Icon name="user" size={25} />
             </Link>
           </div>

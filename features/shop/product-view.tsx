@@ -7,10 +7,15 @@ import { useState } from 'react'
 import { Icon } from '@/components/icon'
 import { discountOf, money } from '@/lib/format'
 import { primary, secondary, surface } from '@/lib/styles'
-import { SOON, useBuyerAction } from './notice'
+import { useCartChange, useFavoriteChange, useFavorites } from '@/features/saved/api'
+import { SOON, useBuyerAction, useNotify } from './notice'
 
 export function ProductView({ product }: { product: Product }) {
   const act = useBuyerAction()
+  const notify = useNotify()
+  const toCart = useCartChange()
+  const toFavorites = useFavoriteChange()
+  const liked = useFavorites().data?.some((item) => item.id === product.id) ?? false
   const [photo, setPhoto] = useState(0)
   const { self, pickup } = product.delivery
   return (
@@ -67,15 +72,25 @@ export function ProductView({ product }: { product: Product }) {
           </p>
           <p className="my-4 break-words whitespace-pre-line text-muted">{product.description}</p>
           <div className="flex flex-wrap gap-2">
-            <button className={primary} disabled={!product.inStock} onClick={() => act(SOON.cart)}>
+            <button
+              className={primary}
+              disabled={!product.inStock}
+              onClick={() =>
+                act(() => {
+                  toCart({ product, to: 'add' })
+                  notify('Добавлено в корзину')
+                })
+              }
+            >
               Купить
             </button>
-            <button className={secondary} onClick={() => act(SOON.chat)}>
+            <button className={secondary} onClick={() => act(() => notify(SOON.chat))}>
               <Icon name="chat" size={18} />
               Написать продавцу
             </button>
-            <button className={secondary} onClick={() => act(SOON.favorite)}>
-              <Icon name="heart" size={18} />В избранное
+            <button className={secondary} aria-pressed={liked} onClick={() => act(() => toFavorites({ product, on: !liked }))}>
+              <Icon name="heart" size={18} fill={liked} />
+              {liked ? 'В избранном' : 'В избранное'}
             </button>
           </div>
           <h2 className="mt-6 text-lg font-bold">Доставка</h2>

@@ -2,6 +2,7 @@
 
 import { apiErrorSchema, userSchema, type User } from '@bozor/shared'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { meKey } from '@/lib/query-keys'
 
 export class ApiRequestError extends Error {
   constructor(
@@ -13,7 +14,7 @@ export class ApiRequestError extends Error {
   }
 }
 
-export async function api(path: string, body?: object, method?: 'PATCH' | 'DELETE'): Promise<unknown> {
+export async function api(path: string, body?: object, method?: 'POST' | 'PUT' | 'PATCH' | 'DELETE'): Promise<unknown> {
   // FormData уходит как есть: браузер сам ставит границы multipart.
   const isJson = body !== undefined && !(body instanceof FormData)
   const response = await fetch(`/api/v1${path}`, {
@@ -33,10 +34,12 @@ export async function api(path: string, body?: object, method?: 'PATCH' | 'DELET
   return (json as { data: unknown }).data
 }
 
-export const meKey = ['auth', 'me'] as const
+export { meKey }
 
 export const meQuery = {
   queryKey: meKey,
+  // Вход и выход перезагружают страницу, поэтому чаще раза в минуту спрашивать незачем.
+  staleTime: 60_000,
   queryFn: async (): Promise<User | null> => {
     try {
       return userSchema.parse(await api('/auth/me'))

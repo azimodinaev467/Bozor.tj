@@ -27,6 +27,8 @@ import { createProductsRepository } from './modules/products/products.repository
 import { catalogRoutes, sellerProductRoutes } from './modules/products/products.routes'
 import { createProductsService } from './modules/products/products.service'
 import { createImageStorage, uploadRoutes } from './modules/uploads/images'
+import { createSavedRepository } from './modules/saved/saved.repository'
+import { cartRoutes, favoriteRoutes } from './modules/saved/saved.routes'
 
 export interface AppDeps {
   pool: pg.Pool
@@ -96,8 +98,11 @@ export function createApp(deps: AppDeps) {
   admin.use('/shops', adminShopRoutes(sellers))
   app.use('/api/v1/admin', auth, requireRole('admin'), admin)
 
-  // Только для вошедших. Сами маршруты появятся на этапах 6 и 8, защита стоит уже сейчас.
+  // Только для вошедших. Заказы и чаты появятся на этапах 6 и 8, защита стоит уже сейчас.
   app.use(['/api/v1/cart', '/api/v1/me/favorites', '/api/v1/checkout', '/api/v1/orders', '/api/v1/conversations'], auth)
+  const saved = createSavedRepository(pool)
+  app.use('/api/v1/cart', cartRoutes(saved))
+  app.use('/api/v1/me/favorites', favoriteRoutes(saved))
 
   app.use('/api/v1/categories', categoryRoutes(pool))
   app.use('/api/v1', catalogRoutes(products))

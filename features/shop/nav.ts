@@ -15,4 +15,6 @@ export const deskNav = [
   ['Профиль', '/profile'],
 ] as const
 
+export const isPublic = (href: string) => href === '/' || href === '/catalog'
+
 export const isCurrent = (pathname: string, href: string) => (href === '/' ? pathname === '/' : pathname.startsWith(href))

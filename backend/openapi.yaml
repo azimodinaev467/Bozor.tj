@@ -392,11 +392,96 @@ paths:
         '409': { description: Заказ не ждёт получения }
   /api/v1/orders/{id}/not-received:
     post:
-      summary: Я не получил (3 дня после отметки о доставке) — жалоба и заморозка выплаты
+      summary: Я не получил (в пределах срока жалобы) — жалоба и заморозка выплаты
       security: [{ session: [] }]
       responses:
         '204': { description: Готово }
         '409': { description: Нельзя или уже отправлено }
+  /api/v1/orders/{id}/complaint:
+    post:
+      summary: Жалоба на товар (multipart data itemId и reason; photos до 5, video до 50 МБ)
+      security: [{ session: [] }]
+      responses:
+        '204': { description: Отправлена }
+        '409': { description: Срок прошёл или уже есть }
+        '422': { description: Нет фото и видео }
+  /api/v1/orders/{id}/items/{itemId}/review:
+    post:
+      summary: Отзыв на полученный товар (multipart data rating и body; photos, video)
+      security: [{ session: [] }]
+      responses:
+        '204': { description: Опубликован }
+        '409': { description: Рано или уже есть }
+  /api/v1/products/{id}/reviews:
+    get:
+      summary: Отзывы товара без скрытых (cursor)
+      responses:
+        '200': { description: items, nextCursor }
+  /api/v1/media/{file}:
+    get:
+      summary: Фото или видео. Отзывы — всем, жалобы — покупателю, магазину и админу
+      responses:
+        '200': { description: Файл }
+        '404': { description: Нет или нет доступа }
+  /api/v1/rules:
+    get:
+      summary: Срок жалобы и выплаты в днях
+      responses:
+        '200': { description: holdDays }
+  /api/v1/seller/balance:
+    get:
+      summary: Деньги магазина (ждёт, заморожено, доступно, выплачено)
+      security: [{ session: [] }]
+      responses:
+        '200': { description: Суммы }
+  /api/v1/admin/complaints/{id}/decide:
+    post:
+      summary: Решение (reject, full, percent 1–100) с пояснением, один раз
+      security: [{ session: [] }]
+      responses:
+        '204': { description: Принято }
+        '409': { description: Уже решено }
+  /api/v1/admin/reviews:
+    get:
+      summary: Все отзывы (cursor)
+      security: [{ session: [] }]
+      responses:
+        '200': { description: items, nextCursor }
+  /api/v1/admin/reviews/{id}/hide:
+    post:
+      summary: Скрыть отзыв
+      security: [{ session: [] }]
+      responses:
+        '204': { description: Готово }
+    delete:
+      summary: Показать снова
+      security: [{ session: [] }]
+      responses:
+        '204': { description: Готово }
+  /api/v1/admin/payouts:
+    get:
+      summary: Деньги по магазинам (cursor)
+      security: [{ session: [] }]
+      responses:
+        '200': { description: items, nextCursor }
+  /api/v1/admin/payouts/{shopId}:
+    post:
+      summary: Отметить выплату (amount должен совпасть с доступным)
+      security: [{ session: [] }]
+      responses:
+        '204': { description: Отмечена }
+        '409': { description: Сумма изменилась }
+  /api/v1/admin/settings:
+    get:
+      summary: Настройки (holdDays)
+      security: [{ session: [] }]
+      responses:
+        '200': { description: holdDays }
+    put:
+      summary: Изменить срок жалобы и выплаты (1–30 дней)
+      security: [{ session: [] }]
+      responses:
+        '204': { description: Сохранено }
   /api/v1/admin/complaints:
     get:
       summary: Жалобы покупателей (cursor), кто сканировал QR

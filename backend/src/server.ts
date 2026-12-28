@@ -43,6 +43,9 @@ const server = app.listen(env.PORT, (error) => {
   logger.info(`API слушает порт ${env.PORT}`)
 })
 
+// Видео до 50 МБ на медленной сети грузится дольше пяти минут по умолчанию.
+server.requestTimeout = 15 * 60_000
+
 const { orders, dispatch } = createOrderServices(deps)
 const jobs = [
   every(3_000, 'уведомления', dispatch, logger),

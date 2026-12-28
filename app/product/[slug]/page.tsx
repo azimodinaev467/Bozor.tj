@@ -31,6 +31,10 @@ export default async function Page(props: Props) {
           description: product.description,
           image: product.photos.map(absolute),
           category: product.categoryName,
+          // Только настоящие оценки; без отзывов поля нет.
+          ...(product.rating.count
+            ? { aggregateRating: { '@type': 'AggregateRating', ratingValue: product.rating.average, reviewCount: product.rating.count } }
+            : {}),
           offers: {
             '@type': 'Offer',
             url: absolute(path),

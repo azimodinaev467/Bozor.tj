@@ -53,11 +53,11 @@ export function BusyButton({
   )
 }
 
-export function UploadProgress({ percent }: { percent: number | null }) {
+export function UploadProgress({ percent, what = 'фото' }: { percent: number | null; what?: string }) {
   if (percent === null) return null
   return (
     <div role="status" className="appear-late grid gap-1 text-sm font-semibold">
-      <span>{percent < 100 ? `Загрузка фото: ${percent}%` : 'Фото отправлены, обрабатываем…'}</span>
+      <span>{percent < 100 ? `Загрузка ${what}: ${percent}%` : 'Файлы отправлены, обрабатываем…'}</span>
       <span className="h-2 overflow-hidden rounded-full bg-soft">
         <span className="block h-full bg-brand" style={{ width: `${percent}%` }} />
       </span>

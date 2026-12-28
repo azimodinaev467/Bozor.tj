@@ -1,6 +1,16 @@
 import { randomUUID } from 'node:crypto'
+import { mkdtemp, readdir, rm } from 'node:fs/promises'
+import { request as httpRequest } from 'node:http'
+import type { AddressInfo } from 'node:net'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import {
   adminOrderSchema,
+  adminPayoutSchema,
+  adminReviewSchema,
+  balanceSchema,
+  productSchema,
+  reviewSchema,
   buyerOrderSchema,
   checkoutPreviewSchema,
   complaintSchema,
@@ -13,11 +23,13 @@ import {
 import { Redis } from 'ioredis'
 import type pg from 'pg'
 import { pino } from 'pino'
+import sharp from 'sharp'
 import request from 'supertest'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createApp, createOrderServices, type AppDeps } from '../src/app'
 import { createPool } from '../src/db/pool'
 import { createSessions } from '../src/modules/auth/sessions'
+import { videoType } from '../src/modules/uploads/media'
 import type { PushSender } from '../src/modules/push/push.sender'
 import { createTestDatabase } from './helpers/database'
 
@@ -26,6 +38,7 @@ let pool: pg.Pool
 let redis: Redis
 let app: ReturnType<typeof createApp>
 let deps: AppDeps
+let uploadDir: string
 
 const sms: { phone: string; text: string }[] = []
 const pushed: { endpoint: string; body: string; action?: { title: string; url: string } }[] = []
@@ -46,11 +59,12 @@ beforeAll(async () => {
   const redisUrl = new URL(process.env.REDIS_URL ?? 'redis://localhost:6379')
   redisUrl.pathname = '/10'
   redis = new Redis(redisUrl.toString())
+  uploadDir = await mkdtemp(join(tmpdir(), 'bozor-media-'))
   deps = {
     pool,
     redis,
     logger,
-    uploadDir: 'unused',
+    uploadDir,
     corsOrigin: ORIGIN,
     codeSecret: 'test-secret-test-secret-test-secret',
     production: false,
@@ -67,6 +81,7 @@ beforeAll(async () => {
 afterAll(async () => {
   await redis?.quit()
   await pool?.end()
+  if (uploadDir) await rm(uploadDir, { recursive: true, force: true })
 })
 
 interface Person {
@@ -388,7 +403,7 @@ describe('получение по QR', () => {
 
     const results = await Promise.all([scan(food, token), scan(food, token)])
     expect(results.map((r) => r.status).sort()).toEqual([200, 409])
-    expect(await orderOf(id)).toMatchObject({ status: 'delivered', qrAvailable: false, canDispute: true })
+    expect(await orderOf(id)).toMatchObject({ status: 'delivered', qrAvailable: false, canComplain: true })
     expect((await scan(food, token)).body.error.code).toBe('ALREADY_USED')
     expect((await get(`/orders/${id}/qr`, buyer)).status).toBe(409)
   })
@@ -504,7 +519,7 @@ describe('я не получил и блокировка магазина', () =
 
     const results = await Promise.all([complain(id, buyer), complain(id, buyer)])
     expect(results.map((r) => r.status).sort()).toEqual([204, 409])
-    expect(await orderOf(id)).toMatchObject({ disputed: true, canDispute: false })
+    expect(await orderOf(id)).toMatchObject({ disputed: true, canComplain: false })
     expect((await sellerOrders(food))[0]?.disputed).toBe(true)
     const told = await pool.query("SELECT user_id FROM notifications WHERE type = 'order.disputed'")
     expect(told.rows.map((row) => row.user_id)).toEqual([food.owner.id])
@@ -520,9 +535,9 @@ describe('я не получил и блокировка магазина', () =
 
   it('через 3 дня после доставки пожаловаться нельзя', async () => {
     const id = await deliver()
-    await pool.query("UPDATE orders SET delivered_at = now() - interval '3 days 1 minute' WHERE id = $1", [id])
+    await endHold(id)
     expect((await complain(id, buyer)).status).toBe(409)
-    expect((await orderOf(id)).canDispute).toBe(false)
+    expect((await orderOf(id)).canComplain).toBe(false)
   })
 
   it('после доставки покупателю сразу push с кнопкой «Я не получил», а без push — SMS', async () => {
@@ -691,5 +706,280 @@ describe('доставка магазина', () => {
     expect((await get('/seller/delivery', tech.owner)).body.data.price).toBe('15')
     expect((await save(food.owner, { selfDelivery: false, price: '', areas: '', pickup: false })).status).toBe(422)
     expect((await save(buyer, { selfDelivery: false, price: '', areas: '', pickup: true })).status).toBe(403)
+  })
+})
+
+// Срок жалобы прошёл: деньги за заказ стали доступны продавцу.
+async function endHold(id: string) {
+  await pool.query("UPDATE ledger_entries SET available_at = now() - interval '1 minute' WHERE order_id = $1", [id])
+}
+async function received(shop: Shop = food) {
+  const { id } = await paidOrder(shop)
+  await confirm(shop, id)
+  await post('/seller/orders/scan', shop.owner, { token: await qrOf(id) }).expect(200)
+  return { id, itemId: (await orderOf(id)).items[0]?.id ?? '' }
+}
+const jpeg = () =>
+  sharp({ create: { width: 20, height: 20, channels: 3, background: '#cc6600' } })
+    .jpeg()
+    .toBuffer()
+const video = Buffer.concat([Buffer.from([0, 0, 0, 24]), Buffer.from('ftypmp42'), Buffer.alloc(200, 1)])
+function send(path: string, who: Person, data: object, files: [field: 'photos' | 'video', body: Buffer, name: string][] = []) {
+  const sent = request(app).post(`/api/v1${path}`).set('Origin', ORIGIN).set('Cookie', who.cookie).field('data', JSON.stringify(data))
+  for (const [field, body, name] of files) sent.attach(field, body, name)
+  return sent
+}
+const stored = async (folder: string) => (await readdir(join(uploadDir, folder)).catch(() => [])).length
+const remove = (path: string, who: Person) => request(app).delete(`/api/v1${path}`).set('Origin', ORIGIN).set('Cookie', who.cookie)
+
+describe('отзывы', () => {
+  const review = (order: { id: string; itemId: string }, who: Person, rating = 5, files: Parameters<typeof send>[3] = []) =>
+    send(`/orders/${order.id}/items/${order.itemId}/review`, who, { rating, body: 'Очень вкусно' }, files)
+  const listed = async () => pageSchema(reviewSchema).parse((await get(`/products/${food.product}/reviews`)).body.data).items
+  const rating = async () => productSchema.parse((await get(`/products/${food.product}`)).body.data).rating
+
+  it('только покупатель, только после получения и один на товар в заказе', async () => {
+    const paid = await paidOrder(food)
+    const early = { id: paid.id, itemId: (await orderOf(paid.id)).items[0]?.id ?? '' }
+    expect((await review(early, buyer)).status).toBe(409)
+    await confirm(food, paid.id)
+    await post('/seller/orders/scan', food.owner, { token: await qrOf(paid.id) }).expect(200)
+    expect((await review(early, other)).status).toBe(404)
+    expect((await review(early, food.owner)).status).toBe(404)
+    expect((await review(early, buyer, 6)).status).toBe(422)
+    expect((await review({ ...early, itemId: '999999' }, buyer)).status).toBe(404)
+    expect((await request(app).post(`/api/v1/orders/${early.id}/items/${early.itemId}/review`).set('Origin', ORIGIN)).status).toBe(401)
+
+    const results = await Promise.all([review(early, buyer), review(early, buyer)])
+    expect(results.map((r) => r.status).sort()).toEqual([204, 409])
+    expect(await listed()).toMatchObject([{ rating: 5, body: 'Очень вкусно', author: 'Тест' }])
+    expect(await rating()).toEqual({ average: 5, count: 1 })
+    expect((await orderOf(early.id)).items[0]?.review).toMatchObject({ rating: 5, hidden: false })
+  })
+
+  it('фото и видео проверяются по содержимому, отклонённые файлы не остаются', async () => {
+    const order = await received()
+    const before = await stored('media')
+    expect((await review(order, buyer, 5, [['video', Buffer.from('это текст, а не видео'), 'a.mp4']])).body.error.code).toBe('BAD_VIDEO')
+    expect((await review(order, buyer, 5, [['photos', Buffer.from('<svg/>'), 'a.jpg']])).body.error.code).toBe('BAD_IMAGE')
+    const photo = await jpeg()
+    const many = Array.from({ length: 6 }, (): [field: 'photos', body: Buffer, name: string] => ['photos', photo, 'a.jpg'])
+    expect((await review(order, buyer, 5, many)).body.error.code).toBe('TOO_MANY_FILES')
+    expect(
+      (
+        await review(order, buyer, 5, [
+          ['video', video, 'a.mp4'],
+          ['video', video, 'b.mp4'],
+        ])
+      ).body.error.code,
+    ).toBe('TOO_MANY_FILES')
+    expect(await stored('media')).toBe(before)
+    expect((await orderOf(order.id)).items[0]?.review).toBeNull()
+
+    await review(order, buyer, 4, [
+      ['photos', photo, 'a.jpg'],
+      ['video', video, 'любое имя.exe'],
+    ]).expect(204)
+    const files = (await listed())[0]?.files ?? []
+    expect(files.map((f) => [f.kind, f.url.split('.').pop()])).toEqual([
+      ['photo', 'webp'],
+      ['video', 'mp4'],
+    ])
+    const clip = await request(app).get(files[1]?.url ?? '')
+    expect(clip.status).toBe(200)
+    expect(clip.headers['content-type']).toBe('video/mp4')
+    // Общий адрес картинок вложения не отдаёт.
+    expect((await get(`/uploads/media%2F${files[0]?.url.split('/').pop()}`)).status).toBe(404)
+    await vi.waitFor(async () => expect(await stored('tmp')).toBe(0))
+  })
+
+  it('оборванная загрузка не роняет API и не оставляет файлов', async () => {
+    const order = await received()
+    const server = app.listen(0)
+    try {
+      const { port } = server.address() as AddressInfo
+      const upload = httpRequest({
+        port,
+        method: 'POST',
+        path: `/api/v1/orders/${order.id}/items/${order.itemId}/review`,
+        headers: { Origin: ORIGIN, Cookie: buyer.cookie, 'Content-Type': 'multipart/form-data; boundary=x', 'Content-Length': 10_000_000 },
+      })
+      upload.on('error', () => undefined)
+      upload.write('--x\r\nContent-Disposition: form-data; name="video"; filename="a.mp4"\r\nContent-Type: video/mp4\r\n\r\n')
+      upload.write(Buffer.alloc(200_000, 1))
+      await vi.waitFor(async () => expect(await stored('tmp')).toBe(1))
+      upload.destroy()
+      await vi.waitFor(async () => expect(await stored('tmp')).toBe(0))
+      expect((await fetch(`http://localhost:${port}/api/v1/rules`)).status).toBe(200)
+    } finally {
+      server.close()
+    }
+  })
+
+  it('администратор скрывает отзыв: его не видно и оценка не учитывается', async () => {
+    const admin = await signIn('admin')
+    const order = await received()
+    await review(order, buyer, 1, [['photos', await jpeg(), 'a.jpg']]).expect(204)
+    const url = (await listed())[0]?.files[0]?.url ?? ''
+    const all = pageSchema(adminReviewSchema).parse((await get('/admin/reviews', admin)).body.data).items
+    const id = all[0]?.id ?? ''
+    for (const who of [buyer, food.owner]) {
+      expect((await get('/admin/reviews', who)).status).toBe(403)
+      expect((await post(`/admin/reviews/${id}/hide`, who)).status).toBe(403)
+    }
+    await post(`/admin/reviews/${id}/hide`, admin).expect(204)
+    expect(await listed()).toEqual([])
+    expect(await rating()).toEqual({ average: null, count: 0 })
+    expect((await request(app).get(url)).status).toBe(404)
+    for (const who of [other, food.owner]) expect((await request(app).get(url).set('Cookie', who.cookie)).status).toBe(404)
+    for (const who of [buyer, admin]) expect((await request(app).get(url).set('Cookie', who.cookie)).status).toBe(200)
+    await remove(`/admin/reviews/${id}/hide`, admin).expect(204)
+    expect(await listed()).toHaveLength(1)
+    const journal = await pool.query("SELECT action FROM audit_log WHERE entity = 'review' ORDER BY id")
+    expect(journal.rows.map((row) => row.action)).toEqual(['review.hidden', 'review.shown'])
+  })
+
+  it('на неполученный заказ отзыва нет', async () => {
+    const order = await received()
+    await post(`/orders/${order.id}/not-received`, buyer).expect(204)
+    expect((await orderOf(order.id)).canReview).toBe(false)
+    expect((await review(order, buyer)).status).toBe(409)
+  })
+})
+
+describe('жалобы на товар, возвраты и выплаты', () => {
+  const complain = (order: { id: string; itemId: string }, who: Person, files: Parameters<typeof send>[3] = []) =>
+    send(`/orders/${order.id}/complaint`, who, { itemId: order.itemId, reason: 'Товар пришёл испорченным' }, files)
+  const proof = async (): Promise<Parameters<typeof send>[3]> => [['photos', await jpeg(), 'a.jpg']]
+  const balance = async (shop: Shop) => balanceSchema.parse((await get('/seller/balance', shop.owner)).body.data)
+  const complaints = async (admin: Person) => pageSchema(complaintSchema).parse((await get('/admin/complaints', admin)).body.data).items
+  const decide = (id: string, who: Person, body: object) => post(`/admin/complaints/${id}/decide`, who, body)
+
+  it('без фото или видео и после срока жалоба не принимается', async () => {
+    const order = await received(tech)
+    expect((await complain(order, buyer)).body.error.code).toBe('NO_PROOF')
+    expect((await complain(order, other, await proof())).status).toBe(404)
+    await endHold(order.id)
+    expect((await complain(order, buyer, await proof())).body.error.message).toContain('Срок жалобы')
+    expect(await balance(tech)).toMatchObject({ frozen: 0, available: 115 })
+  })
+
+  it('жалоба замораживает выплату, файлы видят только участники и администратор', async () => {
+    const admin = await signIn('admin')
+    const order = await received(tech)
+    expect(await balance(tech)).toEqual({ waiting: 115, frozen: 0, available: 0, paid: 0, holdDays: 3 })
+    await complain(order, buyer, await proof()).expect(204)
+    expect((await complain(order, buyer, await proof())).status).toBe(409)
+    expect(await balance(tech)).toMatchObject({ waiting: 0, frozen: 115, available: 0 })
+    await endHold(order.id)
+    expect(await balance(tech)).toMatchObject({ frozen: 115, available: 0 })
+
+    const url = (await orderOf(order.id)).complaint?.files[0]?.url ?? ''
+    expect((await sellerOrders(tech))[0]?.complaint?.files[0]?.url).toBe(url)
+    expect((await request(app).get(url)).status).toBe(404)
+    for (const who of [other, food.owner]) expect((await request(app).get(url).set('Cookie', who.cookie)).status).toBe(404)
+    for (const who of [buyer, tech.owner, admin]) {
+      const file = await request(app).get(url).set('Cookie', who.cookie)
+      expect(file.status).toBe(200)
+      expect(file.headers['cache-control']).toBe('private, no-cache')
+    }
+  })
+
+  it('процент от цены товара вычитается из выплаты, решение принимается один раз', async () => {
+    const admin = await signIn('admin')
+    const order = await received(tech)
+    await complain(order, buyer, await proof()).expect(204)
+    const complaint = (await complaints(admin))[0]
+    expect(complaint).toMatchObject({ kind: 'problem', base: 100, total: 115, item: 'Товар Техника' })
+    const id = complaint?.id ?? ''
+    for (const who of [buyer, tech.owner]) expect((await decide(id, who, { decision: 'full', note: 'я' })).status).toBe(403)
+    for (const bad of [
+      { decision: 'percent', note: 'без процента' },
+      { decision: 'percent', percent: 101, note: 'много' },
+      { decision: 'reject', note: ' ' },
+    ])
+      expect((await decide(id, admin, bad)).status).toBe(422)
+
+    const results = await Promise.all([1, 2].map(() => decide(id, admin, { decision: 'percent', percent: 30, note: 'Часть испорчена' })))
+    expect(results.map((r) => r.status).sort()).toEqual([204, 409])
+    expect((await pool.query('SELECT amount, status FROM refunds')).rows).toEqual([{ amount: '30.00', status: 'done' }])
+    expect(await balance(tech)).toMatchObject({ waiting: 85, frozen: 0 })
+    expect((await orderOf(order.id)).complaint).toMatchObject({ status: 'resolved', refundAmount: 30, note: 'Часть испорчена' })
+    const told = await pool.query("SELECT user_id, type FROM notifications WHERE type LIKE 'complaint.%' ORDER BY id")
+    expect(told.rows).toEqual([
+      { user_id: buyer.id, type: 'complaint.decided' },
+      { user_id: tech.owner.id, type: 'complaint.closed' },
+    ])
+    const journal = await pool.query("SELECT details FROM audit_log WHERE action = 'complaint.decided'")
+    expect(journal.rows[0].details).toMatchObject({ decision: 'percent', percent: 30, amount: 30 })
+  })
+
+  it('отказ размораживает, полный возврат обнуляет выплату', async () => {
+    const admin = await signIn('admin')
+    const first = await received(tech)
+    await complain(first, buyer, await proof()).expect(204)
+    await decide((await complaints(admin))[0]?.id ?? '', admin, { decision: 'reject', note: 'Товар целый' }).expect(204)
+    expect((await pool.query('SELECT 1 FROM refunds')).rowCount).toBe(0)
+    expect(await balance(tech)).toMatchObject({ waiting: 115, frozen: 0 })
+
+    const second = await received(food)
+    await post(`/orders/${second.id}/not-received`, buyer).expect(204)
+    await decide((await complaints(admin))[0]?.id ?? '', admin, { decision: 'full', note: 'Курьер не был' }).expect(204)
+    expect((await pool.query('SELECT amount FROM refunds')).rows).toEqual([{ amount: '10.10' }])
+    expect(await balance(food)).toMatchObject({ waiting: 0, frozen: 0, available: 0 })
+  })
+
+  it('администратор не решает жалобу на свой магазин', async () => {
+    const order = await received(tech)
+    await complain(order, buyer, await proof()).expect(204)
+    await pool.query("INSERT INTO user_roles (user_id, role) VALUES ($1, 'admin')", [tech.owner.id])
+    const id = (await complaints(tech.owner))[0]?.id ?? ''
+    expect((await decide(id, tech.owner, { decision: 'reject', note: 'сам' })).body.error.code).toBe('OWN_SHOP')
+  })
+
+  it('выплата доступна после срока, отмечается один раз и только администратором', async () => {
+    const admin = await signIn('admin')
+    const order = await received(tech)
+    const pay = (who: Person, amount: number) => post(`/admin/payouts/${tech.id}`, who, { amount })
+    expect((await pay(admin, 115)).body.error.code).toBe('AMOUNT_CHANGED')
+    await endHold(order.id)
+    for (const who of [buyer, tech.owner]) {
+      expect((await get('/admin/payouts', who)).status).toBe(403)
+      expect((await pay(who, 115)).status).toBe(403)
+    }
+    expect((await get('/seller/balance', buyer)).status).toBe(403)
+    const list = pageSchema(adminPayoutSchema).parse((await get('/admin/payouts', admin)).body.data).items
+    expect(list).toMatchObject([{ shopId: tech.id, available: 115, paid: 0 }])
+    expect((await pay(admin, 100)).status).toBe(409)
+    const results = await Promise.all([pay(admin, 115), pay(admin, 115)])
+    expect(results.map((r) => r.status).sort()).toEqual([204, 409])
+    expect(await balance(tech)).toMatchObject({ available: 0, paid: 115 })
+    expect((await pool.query('SELECT amount, status FROM payouts')).rows).toEqual([{ amount: '115.00', status: 'paid' }])
+  })
+
+  it('срок меняет только администратор, правила показывают его всем', async () => {
+    const admin = await signIn('admin')
+    const put = (who: Person, body: object) =>
+      request(app).put('/api/v1/admin/settings').set('Origin', ORIGIN).set('Cookie', who.cookie).send(body)
+    expect((await get('/rules')).body.data).toEqual({ holdDays: 3 })
+    expect((await put(buyer, { holdDays: 1 })).status).toBe(403)
+    expect((await put(admin, { holdDays: 0 })).status).toBe(422)
+    await put(admin, { holdDays: 10 }).expect(204)
+    expect((await get('/rules')).body.data).toEqual({ holdDays: 10 })
+    const order = await received(tech)
+    const until = Date.parse((await orderOf(order.id)).complainUntil ?? '')
+    expect(Math.round((until - Date.now()) / 86_400_000)).toBe(10)
+    await pool.query("DELETE FROM settings WHERE key = 'hold_days'")
+  })
+})
+
+describe('тип видео', () => {
+  it('узнаётся по первым байтам', () => {
+    const ftyp = (brand: string) => Buffer.concat([Buffer.from([0, 0, 0, 24]), Buffer.from(`ftyp${brand}`), Buffer.alloc(8)])
+    expect(videoType(ftyp('isom'))).toBe('mp4')
+    expect(videoType(ftyp('qt  '))).toBe('mov')
+    expect(videoType(ftyp('heic'))).toBeNull()
+    expect(videoType(Buffer.concat([Buffer.from([0x1a, 0x45, 0xdf, 0xa3]), Buffer.from('....webm')]))).toBe('webm')
+    expect(videoType(Buffer.from('<html>'))).toBeNull()
   })
 })

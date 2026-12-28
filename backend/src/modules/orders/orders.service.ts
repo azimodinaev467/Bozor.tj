@@ -1,6 +1,5 @@
 import {
   CONFIRM_HOURS,
-  DISPUTE_DAYS,
   DELIVERY_DAYS,
   RESERVE_MINUTES,
   type AdminOrder,
@@ -31,6 +30,8 @@ import {
   type OrdersRepository,
 } from './orders.repository'
 import type { Receipts } from './receipts'
+import { recordSale } from '../money/money'
+import { toMedia } from '../uploads/media'
 
 // Деньги считаются в дирамах (целых), чтобы не накапливать ошибки дробей.
 const toCents = (value: string | number) => Math.round(Number(value) * 100)
@@ -53,13 +54,19 @@ const outOfStock = (line: Line) =>
 
 const short = (line: Line) => line.stock !== null && line.qty > line.stock
 
+const toComplaint = ({ files, ...complaint }: NonNullable<OrderRow['complaint']>) => ({
+  ...complaint,
+  createdAt: new Date(complaint.createdAt).toISOString(),
+  files: toMedia(files),
+})
+
 function view(row: OrderRow) {
   const subtotal = Number(row.subtotal)
   const deliveryPrice = Number(row.deliveryPrice)
   return {
     id: row.id,
     status: row.status,
-    items: row.items,
+    items: row.items.map(({ id, productId, title, price, qty }) => ({ id, productId, title, price, qty })),
     subtotal,
     deliveryPrice,
     total: (toCents(subtotal) + toCents(deliveryPrice)) / 100,
@@ -257,6 +264,7 @@ export function createOrdersService(deps: {
     )
     if (!changed.rowCount) throw wrongState('Этот заказ уже нельзя отметить доставленным')
     await history(client, order.id, 'delivered', actor)
+    await recordSale(client, order)
     await notify(client, order.buyerId, 'order.delivered', order)
   }
 
@@ -489,34 +497,6 @@ export function createOrdersService(deps: {
       return receipts.issue(order.id, order.nonce)
     },
 
-    // «Я не получил»: жалоба администратору. Пока она открыта, выплата по заказу заморожена.
-    async notReceived(userId: string, id: string): Promise<void> {
-      const order = await repository.ofBuyer(userId, id)
-      if (!order) throw new NotFoundError()
-      await withTransaction(pool, async (client) => {
-        // Блокировка строки: два нажатия не создадут две жалобы.
-        const { rows } = await client.query<{ open: boolean }>(
-          `SELECT status = 'delivered' AND delivered_at > now() - make_interval(days => $2) AS open
-             FROM orders WHERE id = $1 FOR UPDATE`,
-          [order.id, DISPUTE_DAYS],
-        )
-        if (!rows[0]?.open) throw wrongState(`Сообщить о неполучении можно ${DISPUTE_DAYS} дня после отметки о доставке`)
-        if ((await client.query('SELECT 1 FROM reports WHERE order_id = $1', [order.id])).rowCount)
-          throw wrongState('Жалоба по этому заказу уже отправлена')
-        await client.query("INSERT INTO reports (author_id, order_id, reason) VALUES ($1, $2, 'Покупатель не получил заказ')", [
-          userId,
-          order.id,
-        ])
-        await client.query("INSERT INTO audit_log (actor_id, action, entity, entity_id) VALUES ($1, 'order.disputed', 'order', $2)", [
-          userId,
-          order.id,
-        ])
-        await notify(client, order.ownerId, 'order.disputed', order)
-      })
-    },
-
-    complaints: (cursor?: string) => repository.complaints(cursor),
-
     // QR отсканировать нельзя (сломался телефон): доставку отмечает администратор, причина пишется в журнал.
     async deliverByAdmin(adminId: string, id: string, reason: string): Promise<void> {
       const order = await repository.find(id)
@@ -584,7 +564,9 @@ export function createOrdersService(deps: {
   }
 
   function buyerView(row: OrderRow): BuyerOrder {
-    const recent = !!row.deliveredAt && Date.now() - row.deliveredAt.getTime() < DISPUTE_DAYS * 24 * 60 * 60 * 1000
+    const complaint = row.complaint && toComplaint(row.complaint)
+    // Отзыв нельзя оставить на заказ, который покупатель не получил.
+    const received = row.status === 'delivered' && !(complaint?.kind === 'not_received' && complaint.status !== 'rejected')
     return {
       ...view(row),
       shopName: row.shopName,
@@ -594,13 +576,20 @@ export function createOrdersService(deps: {
       checkoutId: row.checkoutId,
       refunded: row.refunded,
       qrAvailable: row.status === 'processing',
-      canDispute: row.status === 'delivered' && recent && !row.reported,
       disputed: row.disputed,
+      canComplain: row.status === 'delivered' && !complaint && !!row.holdUntil && row.holdUntil.getTime() > Date.now(),
+      complainUntil: row.status === 'delivered' ? iso(row.holdUntil) : null,
+      complaint,
+      canReview: received,
+      items: row.items.map((item) => ({
+        ...item,
+        review: item.review && { ...item.review, files: toMedia(item.review.files) },
+      })),
     }
   }
 
   function sellerView(row: OrderRow): SellerOrder {
-    return { ...view(row), contact: row.contact, disputed: row.disputed }
+    return { ...view(row), contact: row.contact, disputed: row.disputed, complaint: row.complaint && toComplaint(row.complaint) }
   }
 
   function adminView(row: OrderRow): AdminOrder {

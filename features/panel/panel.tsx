@@ -11,6 +11,8 @@ import { useStore } from '@/features/demo/store'
 import { SharedModals } from '@/features/demo/shared-modals'
 import { AdminComplaints } from '@/features/orders/admin-complaints'
 import { AdminOrders } from '@/features/orders/admin-orders'
+import { AdminPayouts } from '@/features/orders/admin-payouts'
+import { AdminReviews } from '@/features/orders/admin-reviews'
 import { PushReminder } from '@/features/push/push-reminder'
 import { AdminShops } from '@/features/sellers/admin-shops'
 import { useLogout } from '@/features/auth/api'
@@ -113,6 +115,10 @@ export function Panel({ admin }: { admin: boolean }) {
             <AdminShops />
           ) : section === 'Жалобы' ? (
             <AdminComplaints />
+          ) : section === 'Отзывы' ? (
+            <AdminReviews />
+          ) : section === 'Выплаты' ? (
+            <AdminPayouts />
           ) : section === 'Заказы' ? (
             <AdminOrders />
           ) : (

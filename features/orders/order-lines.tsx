@@ -1,8 +1,8 @@
-import type { BuyerOrder } from '@bozor/shared'
+import type { SellerOrder } from '@bozor/shared'
 import { money } from '@/lib/format'
 import { DELIVERY } from './format'
 
-export function OrderLines({ order }: { order: Pick<BuyerOrder, 'items' | 'deliveryType' | 'deliveryPrice' | 'total'> }) {
+export function OrderLines({ order }: { order: Pick<SellerOrder, 'items' | 'deliveryType' | 'deliveryPrice' | 'total'> }) {
   return (
     <div className="grid gap-1 text-sm">
       {order.items.map((item) => (

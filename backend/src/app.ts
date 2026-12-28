@@ -27,6 +27,13 @@ import { createProductsRepository } from './modules/products/products.repository
 import { catalogRoutes, sellerProductRoutes } from './modules/products/products.routes'
 import { createProductsService } from './modules/products/products.service'
 import { createImageStorage, uploadRoutes } from './modules/uploads/images'
+import { createMoneyService } from './modules/money/money'
+import { adminPayoutRoutes, adminSettingsRoutes, publicRulesRoutes, sellerBalanceRoutes } from './modules/money/money.routes'
+import { createComplaintsService } from './modules/orders/complaints'
+import { createReviewsService } from './modules/reviews/reviews'
+import { adminReviewRoutes, reviewRoutes } from './modules/reviews/reviews.routes'
+import { createMediaStorage } from './modules/uploads/media'
+import { mediaRoutes } from './modules/uploads/media.routes'
 import { createSavedRepository } from './modules/saved/saved.repository'
 import { avatarRoutes } from './modules/profile/profile.routes'
 import { createProfileService } from './modules/profile/profile.service'
@@ -67,12 +74,13 @@ export interface AppDeps {
 export function createOrderServices(deps: AppDeps) {
   const { pool, logger } = deps
   // Тестовая оплата не может включиться в production; SmartPay подключается после получения документации.
+  const repository = createOrdersRepository(pool)
   const provider: PaymentProvider | null = deps.production ? null : createTestProvider()
   const orders = createOrdersService({
     pool,
     logger,
     provider,
-    repository: createOrdersRepository(pool),
+    repository,
     receipts: createReceipts(deps.codeSecret),
     limiter: createRateLimiter(deps.redis),
   })
@@ -85,7 +93,11 @@ export function createOrderServices(deps: AppDeps) {
     siteUrl: deps.corsOrigin,
     logger,
   })
-  return { orders, dispatch, subscriptions, testPayments: provider?.test ?? false }
+  const media = createMediaStorage(deps.uploadDir)
+  const limiter = createRateLimiter(deps.redis)
+  const complaints = createComplaintsService({ pool, orders: repository, media, limiter, refunds: orders.processRefunds })
+  const reviews = createReviewsService({ pool, orders: repository, media, limiter })
+  return { orders, complaints, reviews, media, dispatch, subscriptions, testPayments: provider?.test ?? false }
 }
 
 export function createApp(deps: AppDeps) {
@@ -133,12 +145,14 @@ export function createApp(deps: AppDeps) {
   app.use(cookieParser())
   app.use('/api/v1/auth', authRoutes({ service, sessions, auth, cookieName, secureCookie: deps.production }))
 
-  const { orders, subscriptions, testPayments } = createOrderServices(deps)
+  const { orders, complaints, reviews, media, subscriptions, testPayments } = createOrderServices(deps)
+  const money = createMoneyService(pool)
 
   // Всё под этими путями закрыто по роли, в том числе маршруты будущих этапов.
   const seller = Router()
   seller.use('/orders', sellerOrderRoutes(orders))
   seller.use('/delivery', sellerDeliveryRoutes(orders))
+  seller.use('/balance', sellerBalanceRoutes(money))
   seller.use('/products', sellerProductRoutes(productsService, products))
   seller.use(sellerRoutes(sellers))
   app.use('/api/v1/seller', auth, requireRole('seller'), seller)
@@ -146,7 +160,10 @@ export function createApp(deps: AppDeps) {
   admin.use('/applications', adminApplicationRoutes(sellersService, sellers))
   admin.use('/shops', adminShopRoutes(sellers))
   admin.use('/orders', adminOrderRoutes(orders))
-  admin.use('/complaints', adminComplaintRoutes(orders))
+  admin.use('/complaints', adminComplaintRoutes(complaints))
+  admin.use('/reviews', adminReviewRoutes(reviews))
+  admin.use('/payouts', adminPayoutRoutes(money))
+  admin.use('/settings', adminSettingsRoutes(money))
   app.use('/api/v1/admin', auth, requireRole('admin'), admin)
 
   // Только для вошедших. Чаты появятся позже, защита стоит уже сейчас.
@@ -157,10 +174,13 @@ export function createApp(deps: AppDeps) {
   app.use('/api/v1/me/avatar', auth, avatarRoutes(createProfileService({ repository, images, limiter })))
 
   app.use('/api/v1/checkout', checkoutRoutes(orders, testPayments))
-  app.use('/api/v1/orders', orderRoutes(orders))
+  app.use('/api/v1/orders', orderRoutes(orders, complaints, reviews, media.receive))
   app.use('/api/v1/me/push', auth, pushRoutes({ repository: subscriptions, sender: deps.push ?? null, limiter }))
 
   app.use('/api/v1/categories', categoryRoutes(pool))
+  app.use('/api/v1/rules', publicRulesRoutes(money))
+  app.use('/api/v1/media', mediaRoutes({ pool, directory: media.directory, auth }))
+  app.use('/api/v1', reviewRoutes(reviews))
   app.use('/api/v1', catalogRoutes(products))
   app.use('/api/v1/uploads', uploadRoutes(deps.uploadDir))
   app.use('/api/v1/seller-applications', auth, applicationRoutes(sellersService, sellers))

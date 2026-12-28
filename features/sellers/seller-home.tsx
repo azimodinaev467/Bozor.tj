@@ -5,6 +5,7 @@ import type { UseQueryResult } from '@tanstack/react-query'
 import Link from 'next/link'
 import { LoadError, Loading } from '@/components/query-state'
 import { DeliverySettings } from '@/features/orders/delivery-settings'
+import { Balance } from '@/features/orders/balance'
 import { SellerOrders } from '@/features/orders/seller-orders'
 import { SellerProducts } from '@/features/products/seller-products'
 import { secondary, surface } from '@/lib/styles'
@@ -72,6 +73,7 @@ export function SellerHome({
   return (
     <div className="grid gap-4">
       {subscription}
+      <Balance />
       <button type="button" className={`${secondary} justify-self-start`} onClick={() => open('Товары')}>
         Мои товары
       </button>

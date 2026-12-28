@@ -12,7 +12,8 @@ import { secondary, surface } from '@/lib/styles'
 import { useCancelOrder, useOrder } from './api'
 import { statusText, when } from './format'
 import { OrderLines } from './order-lines'
-import { NotReceived } from './not-received'
+import { Complaint } from './complaint'
+import { OrderReviews } from './order-reviews'
 import { Receipt } from './receipt'
 
 export function OrderView() {
@@ -40,7 +41,7 @@ export function OrderView() {
       </div>
 
       {order.qrAvailable && <Receipt orderId={id} />}
-      <NotReceived order={order} />
+      <Complaint order={order} />
 
       <div className={`${surface} grid gap-3 p-5`}>
         <div className="grid gap-1 text-sm">
@@ -52,6 +53,8 @@ export function OrderView() {
         </div>
         <OrderLines order={order} />
       </div>
+
+      <OrderReviews order={order} />
 
       {order.status === 'paid' &&
         (asking ? (

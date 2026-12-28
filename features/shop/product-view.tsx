@@ -10,6 +10,7 @@ import { discountOf, money } from '@/lib/format'
 import { primary, secondary, surface } from '@/lib/styles'
 import { useCartChange, useFavoriteChange, useFavorites } from '@/features/saved/api'
 import { SOON, useBuyerAction, useNotify } from './notice'
+import { ProductReviews } from './product-reviews'
 
 export function ProductView({ product }: { product: Product }) {
   const act = useBuyerAction()
@@ -94,8 +95,7 @@ export function ProductView({ product }: { product: Product }) {
           <p className="mt-2 break-words text-muted">
             {[self && `Доставка ${money(self.price)}: ${self.areas}`, pickup && 'Самовывоз'].filter(Boolean).join('. ')}
           </p>
-          <h2 className="mt-6 text-lg font-bold">Отзывы</h2>
-          <p className="mt-2 text-muted">Отзывов пока нет.</p>
+          <ProductReviews productId={product.id} rating={product.rating} />
         </div>
       </div>
     </>

@@ -1,7 +1,19 @@
-import { cancelSchema, checkoutInputSchema, deliverByQrSchema, deliveryInputSchema, idSchema } from '@bozor/shared'
-import { Router, type Request } from 'express'
+import {
+  cancelSchema,
+  checkoutInputSchema,
+  complaintInputSchema,
+  decisionSchema,
+  deliverByQrSchema,
+  deliveryInputSchema,
+  idSchema,
+  reviewInputSchema,
+} from '@bozor/shared'
+import { Router, type Request, type RequestHandler } from 'express'
 import { z } from 'zod'
 import { NotFoundError, UnauthorizedError } from '../../errors/app-error'
+import type { ReviewsService } from '../reviews/reviews'
+import { readData } from '../uploads/form'
+import type { ComplaintsService } from './complaints'
 import type { OrdersService } from './orders.service'
 
 const query = z.object({ cursor: idSchema.optional() })
@@ -39,7 +51,7 @@ export function checkoutRoutes(service: OrdersService, testPayments: boolean): R
   return router
 }
 
-export function orderRoutes(service: OrdersService): Router {
+export function orderRoutes(service: OrdersService, complaints: ComplaintsService, reviews: ReviewsService, files: RequestHandler): Router {
   const router = Router()
   router.get('/', async (req, res) => {
     res.json({ data: await service.buyerOrders(userId(req), query.parse(req.query).cursor) })
@@ -52,7 +64,17 @@ export function orderRoutes(service: OrdersService): Router {
     res.json({ data: await service.qr(userId(req), id(req)) })
   })
   router.post('/:id/not-received', async (req, res) => {
-    await service.notReceived(userId(req), id(req))
+    await complaints.notReceived(userId(req), id(req))
+    res.status(204).end()
+  })
+  router.post('/:id/complaint', files, async (req, res) => {
+    await complaints.problem(userId(req), id(req), readData(req, complaintInputSchema), req)
+    res.status(204).end()
+  })
+  router.post('/:id/items/:itemId/review', files, async (req, res) => {
+    const item = idSchema.safeParse(req.params.itemId)
+    if (!item.success) throw new NotFoundError()
+    await reviews.create(userId(req), id(req), item.data, readData(req, reviewInputSchema), req)
     res.status(204).end()
   })
   router.post('/:id/cancel', async (req, res) => {
@@ -101,10 +123,14 @@ export function adminOrderRoutes(service: OrdersService): Router {
   return router
 }
 
-export function adminComplaintRoutes(service: OrdersService): Router {
+export function adminComplaintRoutes(service: ComplaintsService): Router {
   const router = Router()
   router.get('/', async (req, res) => {
-    res.json({ data: await service.complaints(query.parse(req.query).cursor) })
+    res.json({ data: await service.list(query.parse(req.query).cursor) })
+  })
+  router.post('/:id/decide', async (req, res) => {
+    await service.decide(userId(req), id(req), decisionSchema.parse(req.body))
+    res.status(204).end()
   })
   return router
 }

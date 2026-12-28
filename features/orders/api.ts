@@ -2,6 +2,10 @@
 
 import {
   adminOrderSchema,
+  adminPayoutSchema,
+  adminReviewSchema,
+  balanceSchema,
+  settingsSchema,
   buyerOrderSchema,
   checkoutPreviewSchema,
   complaintSchema,
@@ -11,12 +15,16 @@ import {
   qrSchema,
   sellerOrderSchema,
   type CheckoutInput,
+  type DecisionInput,
+  type Settings,
   type DeliveryInput,
   type Payment,
 } from '@bozor/shared'
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { z } from 'zod'
+import { useState } from 'react'
 import { api } from '@/features/auth/api'
+import { filesForm, type Files } from './media'
 import { cartKey } from '@/lib/query-keys'
 
 export const orderKeys = {
@@ -26,6 +34,10 @@ export const orderKeys = {
   one: (id: string) => ['orders', id] as const,
   qr: (id: string) => ['orders', id, 'qr'] as const,
   complaints: ['admin', 'complaints'] as const,
+  reviews: ['admin', 'reviews'] as const,
+  payouts: ['admin', 'payouts'] as const,
+  settings: ['admin', 'settings'] as const,
+  balance: ['seller', 'balance'] as const,
   seller: ['seller', 'orders'] as const,
   admin: ['admin', 'orders'] as const,
   delivery: ['seller', 'delivery'] as const,
@@ -120,6 +132,77 @@ export const useComplaints = () =>
     initialPageParam: '',
     getNextPageParam: (page) => page.nextCursor,
   })
+
+// Форма с фото и видео: отзыв или жалоба. Показывает, сколько уже отправлено.
+export function useUpload(path: string) {
+  const client = useQueryClient()
+  const [percent, setPercent] = useState(0)
+  const send = useMutation({
+    mutationFn: async ({ data, files }: { data: object; files: Files }) => {
+      setPercent(0)
+      return api(path, await filesForm(data, files), undefined, setPercent)
+    },
+    onSettled: () => client.invalidateQueries({ queryKey: orderKeys.mine }),
+  })
+  return { ...send, percent: send.isPending ? percent : null }
+}
+
+export function useDecide(id: string) {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (input: DecisionInput) => api(`/admin/complaints/${id}/decide`, input),
+    onSettled: () => client.invalidateQueries({ queryKey: ['admin'] }),
+  })
+}
+
+export const useAdminReviews = () =>
+  useInfiniteQuery({
+    queryKey: orderKeys.reviews,
+    queryFn: async ({ pageParam }) =>
+      pageSchema(adminReviewSchema).parse(await api(`/admin/reviews${pageParam ? `?cursor=${pageParam}` : ''}`)),
+    initialPageParam: '',
+    getNextPageParam: (page) => page.nextCursor,
+  })
+
+export function useHideReview(id: string) {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (hidden: boolean) => api(`/admin/reviews/${id}/hide`, hidden ? {} : undefined, hidden ? undefined : 'DELETE'),
+    onSettled: () => client.invalidateQueries({ queryKey: orderKeys.reviews }),
+  })
+}
+
+export const useBalance = () =>
+  useQuery({ queryKey: orderKeys.balance, queryFn: async () => balanceSchema.parse(await api('/seller/balance')) })
+
+export const useAdminPayouts = () =>
+  useInfiniteQuery({
+    queryKey: orderKeys.payouts,
+    refetchInterval: REFRESH,
+    queryFn: async ({ pageParam }) =>
+      pageSchema(adminPayoutSchema).parse(await api(`/admin/payouts${pageParam ? `?cursor=${pageParam}` : ''}`)),
+    initialPageParam: '',
+    getNextPageParam: (page) => page.nextCursor,
+  })
+
+export function usePay(shopId: string) {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (amount: number) => api(`/admin/payouts/${shopId}`, { amount }),
+    onSettled: () => client.invalidateQueries({ queryKey: orderKeys.payouts }),
+  })
+}
+
+export const useSettings = () =>
+  useQuery({ queryKey: orderKeys.settings, queryFn: async () => settingsSchema.parse(await api('/admin/settings')) })
+
+export function useSaveSettings() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (settings: Settings) => api('/admin/settings', settings, 'PUT'),
+    onSuccess: () => client.invalidateQueries({ queryKey: orderKeys.settings }),
+  })
+}
 
 export function useCancelOrder(id: string) {
   const client = useQueryClient()

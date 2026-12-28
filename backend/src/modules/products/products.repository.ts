@@ -22,6 +22,9 @@ const SALES = `(SELECT COALESCE(sum(i.qty), 0) FROM order_items i JOIN orders o 
   WHERE i.product_id = p.id AND o.status IN ('paid', 'processing', 'shipped', 'delivered'))`
 export const THUMB = `(SELECT thumb_key FROM product_images WHERE product_id = p.id ORDER BY sort LIMIT 1) AS thumb`
 export const CARD = `p.id, p.title, p.price, p.old_price AS "oldPrice", s.name AS "shopName", p.stock IS DISTINCT FROM 0 AS "inStock"`
+// Средняя оценка по отзывам, которые видят покупатели.
+const RATING = `(SELECT json_build_object('average', round(avg(rating), 1), 'count', count(*))
+  FROM reviews WHERE product_id = p.id AND hidden_at IS NULL)`
 const DELIVERY = `json_build_object(
   'self', (SELECT json_build_object('price', price, 'areas', areas) FROM delivery_options WHERE shop_id = s.id AND type = 'delivery'),
   'pickup', EXISTS (SELECT 1 FROM delivery_options WHERE shop_id = s.id AND type = 'pickup'))`
@@ -162,19 +165,31 @@ export function createProductsRepository(pool: pg.Pool) {
           shopSlug: string
           photos: string[]
           delivery: Delivery
+          rating: Product['rating']
         }
       >(
         `SELECT ${CARD}, NULL AS thumb, p.description, p.stock, c.name AS "categoryName", c.slug AS "categorySlug",
                 s.slug AS "shopSlug", ${DELIVERY} AS delivery,
-                ARRAY(SELECT object_key FROM product_images WHERE product_id = p.id ORDER BY sort) AS photos
+                ARRAY(SELECT object_key FROM product_images WHERE product_id = p.id ORDER BY sort) AS photos, ${RATING} AS rating
          ${FROM} WHERE p.id = $1 AND ${VISIBLE}`,
         [id],
       )
       const row = rows[0]
       if (!row) return null
-      const { description, stock, categoryName, categorySlug, shopSlug, photos, delivery, ...card } = row
+      const { description, stock, categoryName, categorySlug, shopSlug, photos, delivery, rating, ...card } = row
       const urls = photos.map(imageUrl)
-      return { ...toCard(card), image: urls[0] ?? null, description, stock, categoryName, categorySlug, shopSlug, delivery, photos: urls }
+      return {
+        ...toCard(card),
+        image: urls[0] ?? null,
+        description,
+        stock,
+        categoryName,
+        categorySlug,
+        shopSlug,
+        delivery,
+        rating,
+        photos: urls,
+      }
     },
 
     async findShop(slug: string): Promise<PublicShop | null> {

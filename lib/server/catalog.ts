@@ -3,6 +3,8 @@ import {
   productSchema,
   publicCategorySchema,
   publicShopSchema,
+  HOLD_DAYS,
+  settingsSchema,
   sitemapSchema,
   type ProductQuery,
   type PublicCategory,
@@ -29,6 +31,15 @@ export async function getProducts(query: Partial<ProductQuery>) {
   for (const [key, value] of Object.entries(query)) if (value !== undefined && value !== '') params.set(key, String(value))
   const list = await load(`/products?${params}`, productListSchema)
   return list ?? { items: [], total: 0, page: 1, pages: 0 }
+}
+
+// Срок из настроек админки. Без API (например, во время сборки) показывается обычный.
+export async function getHoldDays(): Promise<number> {
+  try {
+    return (await load('/rules', settingsSchema, 60))?.holdDays ?? HOLD_DAYS
+  } catch {
+    return HOLD_DAYS
+  }
 }
 
 export const getSitemap = async () => (await load('/sitemap', sitemapSchema)) ?? { products: [], shops: [] }

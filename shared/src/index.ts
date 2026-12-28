@@ -127,6 +127,8 @@ export const notificationSchema = z.object({
     'order.arrived',
     'order.delivered',
     'order.disputed',
+    'complaint.decided',
+    'complaint.closed',
     'order.cancelled',
     'order.refunded',
   ]),
@@ -203,6 +205,7 @@ export const productSchema = productCardSchema.extend({
   categorySlug: z.string(),
   shopSlug: z.string(),
   delivery: deliverySchema,
+  rating: z.object({ average: z.number().nullable(), count: z.number().int() }),
 })
 export type Product = z.infer<typeof productSchema>
 
@@ -313,8 +316,10 @@ export const CONFIRM_HOURS = 24
 export const DELIVERY_DAYS = 3
 // QR получения действует не дольше минуты, потом нужен новый.
 export const QR_SECONDS = 60
-// Столько дней после получения покупатель может написать, что не получил заказ.
-export const DISPUTE_DAYS = 3
+// Столько дней после получения можно подать жалобу; потом деньги доступны продавцу к выплате.
+// Администратор может изменить срок в настройках.
+export const HOLD_DAYS = 3
+export const VIDEO_MAX_BYTES = 50 * 1024 * 1024
 
 export const orderStatusSchema = z.enum(['awaiting_payment', 'paid', 'processing', 'shipped', 'delivered', 'cancelled', 'refunded'])
 export type OrderStatus = z.infer<typeof orderStatusSchema>
@@ -376,10 +381,96 @@ export const paymentSchema = z.object({
 })
 export type Payment = z.infer<typeof paymentSchema>
 
+export const mediaSchema = z.object({ url: z.string(), kind: z.enum(['photo', 'video']) })
+export type Media = z.infer<typeof mediaSchema>
+
+export const complaintKindSchema = z.enum(['not_received', 'problem'])
+export const complaintStatusSchema = z.enum(['open', 'resolved', 'rejected'])
+// Жалоба, как её видят участники заказа.
+export const orderComplaintSchema = z.object({
+  kind: complaintKindSchema,
+  status: complaintStatusSchema,
+  reason: z.string(),
+  // Название товара, если жалоба на один товар, а не на весь заказ.
+  item: z.string().nullable(),
+  refundAmount: z.number().nullable(),
+  note: z.string().nullable(),
+  createdAt: z.string(),
+  files: z.array(mediaSchema),
+})
+export type OrderComplaint = z.infer<typeof orderComplaintSchema>
+
+const orderLineSchema = orderItemSchema.extend({ id: idSchema })
+const ownReviewSchema = z.object({ rating: z.number().int(), body: z.string(), hidden: z.boolean(), files: z.array(mediaSchema) })
+
+export const complaintInputSchema = z.object({
+  itemId: idSchema.nullable(),
+  reason: z.string().trim().min(10, 'Опишите проблему: не меньше 10 символов').max(1000, 'Не больше 1000 символов'),
+})
+export type ComplaintInput = z.infer<typeof complaintInputSchema>
+
+export const reviewInputSchema = z.object({
+  rating: z.number().int('Поставьте оценку').min(1, 'Поставьте оценку').max(5),
+  body: z.string().trim().max(2000, 'Не больше 2000 символов'),
+})
+export type ReviewInput = z.infer<typeof reviewInputSchema>
+
+export const decisionSchema = z
+  .object({
+    decision: z.enum(['reject', 'full', 'percent']),
+    percent: z.number().int('Целое число от 1 до 100').min(1, 'От 1 до 100').max(100, 'От 1 до 100').optional(),
+    note: z.string().trim().min(1, 'Напишите пояснение').max(300, 'Не больше 300 символов'),
+  })
+  .refine((value) => value.decision !== 'percent' || value.percent !== undefined, { path: ['percent'], message: 'Укажите процент' })
+export type DecisionInput = z.infer<typeof decisionSchema>
+
+export const reviewSchema = z.object({
+  id: idSchema,
+  rating: z.number().int(),
+  body: z.string(),
+  author: z.string(),
+  createdAt: z.string(),
+  files: z.array(mediaSchema),
+})
+export type Review = z.infer<typeof reviewSchema>
+
+export const adminReviewSchema = reviewSchema.extend({
+  phone: z.string(),
+  productId: idSchema,
+  productTitle: z.string(),
+  shopName: z.string(),
+  hidden: z.boolean(),
+})
+export type AdminReview = z.infer<typeof adminReviewSchema>
+
+const moneySummary = {
+  // Ждёт окончания срока жалобы, заморожено жалобой, можно выплатить, уже выплачено.
+  waiting: z.number(),
+  frozen: z.number(),
+  available: z.number(),
+  paid: z.number(),
+}
+export const balanceSchema = z.object({ ...moneySummary, holdDays: z.number().int() })
+export type Balance = z.infer<typeof balanceSchema>
+export const adminPayoutSchema = z.object({
+  ...moneySummary,
+  shopId: idSchema,
+  shopName: z.string(),
+  ownerName: z.string(),
+  ownerPhone: z.string(),
+})
+export type AdminPayout = z.infer<typeof adminPayoutSchema>
+export const payoutSchema = z.object({ amount: z.number().positive() })
+
+export const settingsSchema = z.object({
+  holdDays: z.number('Целое число от 1 до 30').int('Целое число от 1 до 30').min(1, 'От 1 до 30 дней').max(30, 'От 1 до 30 дней'),
+})
+export type Settings = z.infer<typeof settingsSchema>
+
 const orderBase = {
   id: idSchema,
   status: orderStatusSchema,
-  items: z.array(orderItemSchema),
+  items: z.array(orderLineSchema),
   subtotal: z.number(),
   deliveryPrice: z.number(),
   total: z.number(),
@@ -402,8 +493,14 @@ export const buyerOrderSchema = z.object({
   // Есть только пока заказ ждёт получения.
   // Сам QR в заказе не передаётся: его выдаёт отдельный запрос после кнопки «Показать QR».
   qrAvailable: z.boolean(),
-  canDispute: z.boolean(),
+  // Открытая жалоба: выплата по заказу заморожена.
   disputed: z.boolean(),
+  // Можно ли подать жалобу сейчас и до какого времени.
+  canComplain: z.boolean(),
+  complainUntil: z.string().nullable(),
+  complaint: orderComplaintSchema.nullable(),
+  items: z.array(orderLineSchema.extend({ review: ownReviewSchema.nullable() })),
+  canReview: z.boolean(),
 })
 export type BuyerOrder = z.infer<typeof buyerOrderSchema>
 
@@ -412,7 +509,15 @@ export type Qr = z.infer<typeof qrSchema>
 
 export const complaintSchema = z.object({
   id: idSchema,
-  status: z.enum(['open', 'resolved', 'rejected']),
+  status: complaintStatusSchema,
+  kind: complaintKindSchema,
+  reason: z.string(),
+  item: z.string().nullable(),
+  // От этой суммы считается процент: товар из жалобы или все товары заказа.
+  base: z.number(),
+  files: z.array(mediaSchema),
+  refundAmount: z.number().nullable(),
+  note: z.string().nullable(),
   createdAt: z.string(),
   orderId: idSchema,
   total: z.number(),
@@ -434,6 +539,7 @@ export const sellerOrderSchema = z.object({
   ...orderBase,
   contact: z.object({ name: z.string(), phone: z.string(), address: z.string() }),
   disputed: z.boolean(),
+  complaint: orderComplaintSchema.nullable(),
 })
 export type SellerOrder = z.infer<typeof sellerOrderSchema>
 
@@ -482,7 +588,11 @@ export function notificationMessage(type: Notification['type'], payload: Notific
     case 'order.delivered':
       return { text: `Заказ №${orderId} отмечен полученным. Не получили? Нажмите «Я не получил».`, url: order }
     case 'order.disputed':
-      return { text: `Покупатель пишет, что не получил заказ №${orderId}. Выплата по нему заморожена.`, url: '/seller/orders' }
+      return { text: `Жалоба покупателя по заказу №${orderId}. Выплата по нему заморожена.`, url: '/seller/orders' }
+    case 'complaint.decided':
+      return { text: `Решение по вашей жалобе на заказ №${orderId}.${because}`, url: order }
+    case 'complaint.closed':
+      return { text: `Решение по жалобе на заказ №${orderId}.${because}`, url: '/seller/orders' }
     case 'order.cancelled':
       return { text: `Заказ №${orderId} отменён.${because}`, url: '/seller/orders' }
     case 'order.refunded':

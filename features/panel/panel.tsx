@@ -21,20 +21,20 @@ export function Panel({ admin }: { admin: boolean }) {
   const shopName = shop.data?.name ?? ''
   return (
     <div className="min-h-screen bg-canvas text-ink">
-      <header className="bg-[linear-gradient(135deg,#c48b58,#b08057_60%,#9e7b4f)] text-white">
+      <header className="bg-header text-white">
         <div className={`${wrap} flex min-h-16 items-center justify-between gap-3 py-2`}>
           <Logo onClick={() => panelGo('Обзор')} />
           <div className="flex items-center gap-2">
             <span className="hidden text-sm font-semibold sm:inline">{admin ? 'Администратор' : `Продавец · ${shopName}`}</span>
             <button
               onClick={() => window.location.assign('/')}
-              className="min-h-11 cursor-pointer rounded-2xl bg-white/20 px-4 text-sm font-semibold hover:bg-white/30"
+              className="min-h-11 cursor-pointer rounded-2xl bg-header-active px-4 text-sm font-semibold hover:bg-black/25"
             >
               На сайт
             </button>
             <button
               onClick={() => logout.mutate()}
-              className="min-h-11 cursor-pointer rounded-2xl bg-white/20 px-4 text-sm font-semibold hover:bg-white/30"
+              className="min-h-11 cursor-pointer rounded-2xl bg-header-active px-4 text-sm font-semibold hover:bg-black/25"
             >
               Выйти
             </button>

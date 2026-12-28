@@ -7,7 +7,7 @@ export function CategoryTiles({ categories }: { categories: PublicCategory[] }) 
     <div className="grid grid-cols-3 gap-x-2.5 gap-y-4 sm:gap-x-5 sm:gap-y-5 md:grid-cols-5">
       {categories.map((category) => (
         <Link key={category.id} href={`/category/${category.slug}`} className="group min-w-0 text-center">
-          <span className="block aspect-square overflow-hidden rounded-2xl border border-line shadow-[0_8px_20px_-12px_rgba(125,82,48,.5)] sm:rounded-[28px]">
+          <span className="block aspect-square overflow-hidden rounded-2xl border border-line shadow-[0_8px_20px_-12px_var(--color-shadow-strong)] sm:rounded-[28px]">
             <Image
               src={category.image}
               alt={category.name}

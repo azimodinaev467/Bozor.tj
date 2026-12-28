@@ -31,7 +31,7 @@ export function HomePage({ categories, products, tab }: { categories: PublicCate
           <Link
             href="/catalog"
             aria-label="Перейти в каталог"
-            className="mt-4 grid size-12 place-items-center rounded-full bg-[#fbeedc] text-accent hover:bg-surface sm:mt-6"
+            className="mt-4 grid size-12 place-items-center rounded-full bg-cream text-accent hover:bg-surface sm:mt-6"
           >
             <Icon name="arrow" />
           </Link>
@@ -46,7 +46,7 @@ export function HomePage({ categories, products, tab }: { categories: PublicCate
         </div>
         <CategoryTiles categories={categories} />
       </section>
-      <section aria-label="Выгодные покупки" className="relative isolate mt-8 overflow-hidden rounded-[28px] bg-[#f0c9a0] sm:mt-10">
+      <section aria-label="Выгодные покупки" className="relative isolate mt-8 overflow-hidden rounded-[28px] bg-banner sm:mt-10">
         <img
           src="/bazar/banner2.webp"
           alt=""
@@ -68,7 +68,7 @@ export function HomePage({ categories, products, tab }: { categories: PublicCate
         <Link
           href="/catalog?tab=sale"
           aria-label="Смотреть скидки"
-          className="absolute right-5 bottom-5 grid size-12 place-items-center rounded-full bg-[#fbeedc] text-accent hover:bg-surface"
+          className="absolute right-5 bottom-5 grid size-12 place-items-center rounded-full bg-cream text-accent hover:bg-surface"
         >
           <Icon name="arrow" />
         </Link>

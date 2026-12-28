@@ -33,7 +33,7 @@ export function Modal({
       onClick={(e) => {
         if (e.target === e.currentTarget) close()
       }}
-      className={`fixed max-h-[90dvh] w-[min(100%-24px,32rem)] overflow-y-auto rounded-3xl border border-line bg-surface p-5 text-ink backdrop:bg-[#3b2415]/50 ${sheet ? 'inset-x-0 top-auto bottom-0 m-0 mx-auto sm:inset-0 sm:m-auto' : 'inset-0 m-auto'}`}
+      className={`fixed max-h-[90dvh] w-[min(100%-24px,32rem)] overflow-y-auto rounded-3xl border border-line bg-surface p-5 text-ink backdrop:bg-ink/50 ${sheet ? 'inset-x-0 top-auto bottom-0 m-0 mx-auto sm:inset-0 sm:m-auto' : 'inset-0 m-auto'}`}
     >
       <div className="mb-4 flex items-center justify-between gap-2">
         <h2 className="text-xl font-bold">{title}</h2>

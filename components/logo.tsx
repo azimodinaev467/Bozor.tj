@@ -1,7 +1,7 @@
 const style = 'text-[28px] leading-none font-extrabold tracking-[-0.04em] text-white sm:text-[32px]'
 const name = (
   <>
-    Bozor<span className="text-[#f6e0c0]">.tj</span>
+    Bozor<span>.tj</span>
   </>
 )
 

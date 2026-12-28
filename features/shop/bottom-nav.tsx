@@ -17,7 +17,7 @@ export function BottomNav() {
             href={href}
             prefetch={false}
             aria-current={active ? 'page' : undefined}
-            className={`flex h-16 flex-col items-center justify-center gap-1 text-xs ${active ? 'font-bold text-[#9E7B4F]' : 'text-muted'}`}
+            className={`flex h-16 flex-col items-center justify-center gap-1 text-xs ${active ? 'font-bold text-brand' : 'text-muted'}`}
           >
             <Icon name={icon} size={22} />
             {label}

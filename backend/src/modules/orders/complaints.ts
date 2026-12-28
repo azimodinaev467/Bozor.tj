@@ -88,6 +88,8 @@ export function createComplaintsService(deps: {
       }
       const { rows } = await pool.query<Row>(
         `SELECT c.id, c.status, c.kind, c.reason, i.title AS item, COALESCE(i.price * i.qty, o.subtotal) AS base,
+                (SELECT cv.id FROM conversations cv WHERE cv.order_id = o.id AND cv.type = 'shop'
+                    AND EXISTS (SELECT 1 FROM messages m WHERE m.conversation_id = cv.id)) AS "conversationId",
                 c.refund_amount AS "refundAmount", c.decision_note AS note, ${attachmentsSql('report_id', 'c.id')} AS files,
                 c.created_at AS "createdAt", o.id AS "orderId", o.subtotal + o.delivery_price AS total,
                 s.id AS "shopId", s.name AS "shopName", s.phone AS "shopPhone", s.status = 'blocked' AS "shopBlocked",

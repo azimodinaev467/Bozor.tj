@@ -1,6 +1,7 @@
 import Link from 'next/link'
 import { ProfileCard, RoleLinks, SellerPromo } from '@/features/auth/profile-card'
 import { PushSettings } from '@/features/push/push-settings'
+import { UnreadBadge } from '@/features/chat/badge'
 import { secondary } from '@/lib/styles'
 
 export function ProfilePage() {
@@ -14,10 +15,12 @@ export function ProfilePage() {
           ['/orders', 'Мои заказы'],
           ['/favorites', 'Избранное'],
           ['/chats', 'Чаты'],
+          ['/chats/new', 'Поддержка'],
           ['/cart', 'Корзина'],
         ].map(([href = '', label]) => (
           <Link key={href} href={href} className={secondary}>
             {label}
+            {href === '/chats' && <UnreadBadge side="mine" />}
           </Link>
         ))}
       </div>

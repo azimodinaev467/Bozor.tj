@@ -4,6 +4,7 @@ import Link from 'next/link'
 import { Avatar } from '@/components/avatar'
 import { Icon } from '@/components/icon'
 import { Logo } from '@/components/logo'
+import { UnreadBadge } from '@/features/chat/badge'
 import { useMe } from '@/features/auth/api'
 import Form from 'next/form'
 import { usePathname } from 'next/navigation'
@@ -101,6 +102,7 @@ export function ShopHeader({ query = '' }: { query?: string }) {
                 className={`flex min-h-11 items-center rounded-2xl px-3 text-sm font-semibold ${isCurrent(pathname, href) ? 'bg-brand text-white' : 'hover:bg-header-active'}`}
               >
                 {label}
+                {href === '/chats' && <UnreadBadge side="mine" className="ml-1" />}
               </Link>
             ))}
           </nav>

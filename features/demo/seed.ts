@@ -34,6 +34,7 @@ export const panelNav: Record<'Продавец' | 'Администратор',
     ['Жалобы', 'chat'],
     ['Отзывы', 'star'],
     ['Выплаты', 'card'],
+    ['Поддержка', 'bell'],
   ],
 }
 export const SUB_PRICE = 149

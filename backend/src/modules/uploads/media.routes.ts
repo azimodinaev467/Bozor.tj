@@ -4,19 +4,23 @@ import { NotFoundError } from '../../errors/app-error'
 
 const FILE_NAME = /^[0-9a-f-]{36}\.(webp|mp4|mov|webm)$/
 
-// Отзыв виден всем, пока администратор его не скрыл. Файлы жалоб — только покупателю, магазину и администратору.
+// Отзыв виден всем, пока администратор его не скрыл. Файлы жалоб и чатов — только участникам и администратору.
 export function mediaRoutes(deps: { pool: pg.Pool; directory: string; auth: RequestHandler }): Router {
   const router = Router()
   router.get('/:file', async (req, res, next) => {
     const { file } = req.params
     if (!FILE_NAME.test(file)) throw new NotFoundError()
     const { rows } = await deps.pool.query<{ open: boolean; author: string | null; owner: string | null }>(
-      `SELECT rv.id IS NOT NULL AND rv.hidden_at IS NULL AS open, COALESCE(rv.user_id, c.author_id) AS author, s.owner_id AS owner
+      `SELECT rv.id IS NOT NULL AND rv.hidden_at IS NULL AS open, COALESCE(rv.user_id, c.author_id, cv.user_id) AS author,
+              COALESCE(s.owner_id, cs.owner_id) AS owner
        FROM attachments a
        LEFT JOIN reviews rv ON rv.id = a.review_id
        LEFT JOIN reports c ON c.id = a.report_id
        LEFT JOIN orders o ON o.id = c.order_id
        LEFT JOIN shops s ON s.id = o.shop_id
+       LEFT JOIN messages m ON m.id = a.message_id
+       LEFT JOIN conversations cv ON cv.id = m.conversation_id
+       LEFT JOIN shops cs ON cs.id = cv.shop_id
        WHERE a.file = $1`,
       [file],
     )

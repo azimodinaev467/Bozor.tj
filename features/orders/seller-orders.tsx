@@ -6,6 +6,7 @@ import { useState } from 'react'
 import { BusyButton } from '@/components/busy'
 import { Empty, LoadError, Loading } from '@/components/query-state'
 import { Field, FormError } from '@/features/auth/auth-card'
+import { OrderChat } from '@/features/chat/order-chat'
 import { primary, secondary, surface } from '@/lib/styles'
 import { useScan, useSellerAction, useSellerOrders } from './api'
 import { ComplaintDetails } from './complaint'
@@ -122,6 +123,7 @@ function SellerOrderCard({ order }: { order: SellerOrder }) {
         {order.cancelReason && <p className="break-words">Причина: {order.cancelReason}</p>}
       </div>
       <OrderLines order={order} />
+      {order.confirmDeadline && <OrderChat orderId={order.id} label="Написать покупателю" />}
       {order.complaint && <ComplaintDetails complaint={order.complaint} />}
 
       {!asking && <FormError error={action.error} />}

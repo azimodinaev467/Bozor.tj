@@ -9,6 +9,8 @@ import { secondary, wrap, surface } from '@/lib/styles'
 import { panelNav } from '@/features/demo/seed'
 import { useStore } from '@/features/demo/store'
 import { SharedModals } from '@/features/demo/shared-modals'
+import { AdminSupport } from '@/features/chat/admin-support'
+import { UnreadBadge } from '@/features/chat/badge'
 import { AdminComplaints } from '@/features/orders/admin-complaints'
 import { AdminOrders } from '@/features/orders/admin-orders'
 import { AdminPayouts } from '@/features/orders/admin-payouts'
@@ -92,6 +94,7 @@ export function Panel({ admin }: { admin: boolean }) {
               >
                 <Icon name={icon} size={19} />
                 {label}
+                {label === (admin ? 'Поддержка' : 'Чаты') && <UnreadBadge side={admin ? 'staff' : 'seller'} />}
                 {!admin && label in soonSections && (
                   <span className="text-[11px] leading-none font-normal opacity-70 lg:ml-auto lg:text-xs">Скоро</span>
                 )}
@@ -121,6 +124,8 @@ export function Panel({ admin }: { admin: boolean }) {
             <AdminPayouts />
           ) : section === 'Заказы' ? (
             <AdminOrders />
+          ) : section === 'Поддержка' ? (
+            <AdminSupport />
           ) : (
             <>
               <p className="mb-4 text-sm text-muted">Демонстрационные данные: настоящие появятся на следующих этапах.</p>

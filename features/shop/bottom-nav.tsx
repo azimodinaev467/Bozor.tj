@@ -5,6 +5,7 @@ import { usePathname } from 'next/navigation'
 import { Icon } from '@/components/icon'
 import { useCart, useFavorites } from '@/features/saved/api'
 import { useMe } from '@/features/auth/api'
+import { UnreadBadge } from '@/features/chat/badge'
 import { buyerNav, isCurrent, isPublic } from './nav'
 
 export function BottomNav() {
@@ -23,10 +24,11 @@ export function BottomNav() {
             href={href}
             prefetch={signedIn || isPublic(href)}
             aria-current={active ? 'page' : undefined}
-            className={`flex h-16 flex-col items-center justify-center gap-1 text-xs ${active ? 'font-bold text-brand' : 'text-muted'}`}
+            className={`relative flex h-16 flex-col items-center justify-center gap-1 text-xs ${active ? 'font-bold text-brand' : 'text-muted'}`}
           >
             <Icon name={icon} size={22} />
             {label}
+            {href === '/profile' && <UnreadBadge side="mine" className="absolute top-1 left-1/2 ml-1" />}
           </Link>
         )
       })}

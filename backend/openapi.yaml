@@ -482,6 +482,76 @@ paths:
       security: [{ session: [] }]
       responses:
         '204': { description: Сохранено }
+  /api/v1/conversations:
+    get:
+      summary: Мои чаты (as buyer или seller, cursor)
+      security: [{ session: [] }]
+      responses:
+        '200': { description: items, nextCursor }
+    post:
+      summary: Открыть чат с магазином по оплаченному заказу (orderId)
+      security: [{ session: [] }]
+      responses:
+        '200': { description: id }
+        '404': { description: Не оплачен или чужой }
+  /api/v1/conversations/unread:
+    get:
+      summary: Непрочитанные сообщения
+      security: [{ session: [] }]
+      responses:
+        '200': { description: buyer, seller, staff }
+  /api/v1/conversations/orders:
+    get:
+      summary: Заказы, которые можно приложить к обращению
+      security: [{ session: [] }]
+      responses:
+        '200': { description: Список }
+  /api/v1/conversations/support:
+    post:
+      summary: Новое обращение (multipart data key, topic, orderId, body; photos, video)
+      security: [{ session: [] }]
+      responses:
+        '201': { description: id }
+        '404': { description: Чужой заказ }
+  /api/v1/conversations/{id}:
+    get:
+      summary: Чат
+      security: [{ session: [] }]
+      responses:
+        '200': { description: Данные }
+        '404': { description: Нет или нет доступа }
+  /api/v1/conversations/{id}/messages:
+    get:
+      summary: Сообщения от новых к старым (cursor)
+      security: [{ session: [] }]
+      responses:
+        '200': { description: items, nextCursor }
+    post:
+      summary: Сообщение (multipart data key и body; photos, video)
+      security: [{ session: [] }]
+      responses:
+        '204': { description: Отправлено }
+        '403': { description: Администратор в чате магазина }
+        '422': { description: Пусто }
+        '429': { description: Слишком часто }
+  /api/v1/conversations/{id}/read:
+    post:
+      summary: Отметить прочитанным
+      security: [{ session: [] }]
+      responses:
+        '204': { description: Готово }
+  /api/v1/admin/support:
+    get:
+      summary: Обращения (status, cursor)
+      security: [{ session: [] }]
+      responses:
+        '200': { description: items, nextCursor }
+  /api/v1/admin/support/{id}/status:
+    post:
+      summary: Статус new, in_progress или closed
+      security: [{ session: [] }]
+      responses:
+        '204': { description: Изменён }
   /api/v1/admin/complaints:
     get:
       summary: Жалобы покупателей (cursor), кто сканировал QR

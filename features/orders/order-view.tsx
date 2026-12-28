@@ -7,6 +7,7 @@ import { BusyButton } from '@/components/busy'
 import { LoadError } from '@/components/query-state'
 import { ListSkeleton } from '@/components/skeleton'
 import { FormError } from '@/features/auth/auth-card'
+import { OrderChat } from '@/features/chat/order-chat'
 import { PushReminder } from '@/features/push/push-reminder'
 import { secondary, surface } from '@/lib/styles'
 import { useCancelOrder, useOrder } from './api'
@@ -52,6 +53,10 @@ export function OrderView() {
           {order.deliveryType === 'pickup' && <p className="break-words">Забрать: {order.shopAddress}</p>}
         </div>
         <OrderLines order={order} />
+        {order.confirmDeadline && <OrderChat orderId={order.id} label="Написать продавцу" />}
+        <Link href={`/chats/new?order=${order.id}`} className="justify-self-start text-sm font-semibold text-brand underline">
+          Поддержка по заказу
+        </Link>
       </div>
 
       <OrderReviews order={order} />

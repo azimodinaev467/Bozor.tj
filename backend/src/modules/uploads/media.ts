@@ -15,8 +15,8 @@ export interface SavedMedia {
 export const mediaUrl = (file: string) => `/api/v1/media/${file}`
 export const toMedia = (files: SavedMedia[] | null): Media[] => (files ?? []).map(({ file, kind }) => ({ url: mediaUrl(file), kind }))
 
-// Вложения жалобы или отзыва как JSON-массив. owner — 'report_id' или 'review_id'.
-export const attachmentsSql = (owner: 'report_id' | 'review_id', id: string) =>
+// Вложения жалобы, отзыва или сообщения как JSON-массив.
+export const attachmentsSql = (owner: 'report_id' | 'review_id' | 'message_id', id: string) =>
   `(SELECT json_agg(json_build_object('file', a.file, 'kind', a.kind) ORDER BY a.id) FROM attachments a WHERE a.${owner} = ${id})`
 
 // Настоящий тип видео по первым байтам: расширение и Content-Type присылает клиент, им не верим.
@@ -42,7 +42,7 @@ async function firstBytes(path: string): Promise<Buffer> {
   }
 }
 
-// Фото и видео отзывов и жалоб лежат отдельно от картинок товаров: общий адрес /uploads их не отдаёт.
+// Фото и видео отзывов, жалоб и чатов лежат отдельно от картинок товаров: общий адрес /uploads их не отдаёт.
 export function createMediaStorage(uploadDir: string) {
   const directory = join(uploadDir, 'media')
   const temporary = join(uploadDir, 'tmp')

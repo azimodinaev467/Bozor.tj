@@ -1,15 +1,16 @@
-import { privateMeta } from '@/lib/seo'
+import { ChatsPage } from '@/features/chat/chats-page'
 import { ShopFrame } from '@/features/shop/shop-frame'
-import { ComingSoon } from '@/features/shop/coming-soon'
+import { privateMeta } from '@/lib/seo'
 import { Guard } from '@/lib/server/guard'
 
-export const metadata = privateMeta('Чаты', 'Переписка с продавцами и поддержкой.')
+export const metadata = privateMeta('Чаты', 'Переписка с магазинами и поддержкой.')
 
 export default function Page() {
   return (
     <Guard>
       <ShopFrame>
-        <ComingSoon title="Чаты">Чаты с продавцами и поддержкой заработают позже.</ComingSoon>
+        <h1 className="mb-5 text-3xl font-extrabold tracking-tight sm:text-4xl">Чаты</h1>
+        <ChatsPage />
       </ShopFrame>
     </Guard>
   )

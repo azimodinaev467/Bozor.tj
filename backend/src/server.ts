@@ -5,6 +5,7 @@ import { every } from './jobs'
 import { loadEnv } from './config/env'
 import { createPool } from './db/pool'
 import { createRedis } from './db/redis'
+import { createRealtime } from './modules/chat/realtime'
 import { createWebPushSender } from './modules/push/push.sender'
 import { createOsonSmsSender } from './modules/sms/osonsms.sender'
 import { createConsoleSender } from './modules/sms/sms.sender'
@@ -25,7 +26,10 @@ const push =
     ? createWebPushSender({ publicKey: env.VAPID_PUBLIC_KEY, privateKey: env.VAPID_PRIVATE_KEY, subject: env.VAPID_SUBJECT })
     : null
 
+const realtime = createRealtime({ pool, redis, logger, corsOrigin: env.CORS_ORIGIN, production: env.NODE_ENV === 'production' })
+
 const deps = {
+  realtime,
   pool,
   redis,
   sms,
@@ -42,6 +46,8 @@ const server = app.listen(env.PORT, (error) => {
   if (error) throw error
   logger.info(`API слушает порт ${env.PORT}`)
 })
+
+realtime.attach(server)
 
 // Видео до 50 МБ на медленной сети грузится дольше пяти минут по умолчанию.
 server.requestTimeout = 15 * 60_000
@@ -60,6 +66,7 @@ function shutdown(signal: string) {
   for (const stop of jobs) stop()
   logger.info({ signal }, 'остановка')
   setTimeout(() => process.exit(1), 10_000).unref()
+  realtime.close()
   server.close(async () => {
     redis.disconnect()
     await pool.end()

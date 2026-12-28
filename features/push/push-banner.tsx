@@ -8,7 +8,7 @@ import { PushPrompt } from './push-prompt'
 
 const LATER = 'push-later'
 // Здесь напоминание или переключатель уже стоят внутри страницы, а при оформлении плашка мешала бы кнопке.
-const HIDDEN = ['/pay/', '/orders/']
+const HIDDEN = ['/pay/', '/orders/', '/chats/']
 const HIDDEN_EXACT = ['/profile', '/checkout']
 
 // Плашка при каждом новом заходе, пока уведомления не включены.

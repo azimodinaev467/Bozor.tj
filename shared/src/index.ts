@@ -129,10 +129,18 @@ export const notificationSchema = z.object({
     'order.disputed',
     'complaint.decided',
     'complaint.closed',
+    'message.new',
+    'support.new',
+    'support.reply',
     'order.cancelled',
     'order.refunded',
   ]),
-  payload: z.object({ shopName: z.string(), reason: z.string().optional(), orderId: z.string().optional() }),
+  payload: z.object({
+    shopName: z.string(),
+    reason: z.string().optional(),
+    orderId: z.string().optional(),
+    conversationId: z.string().optional(),
+  }),
   read: z.boolean(),
   createdAt: z.string(),
 })
@@ -526,6 +534,8 @@ export const complaintSchema = z.object({
   shopPhone: z.string(),
   shopBlocked: z.boolean(),
   shopComplaints: z.number().int(),
+  // Переписка покупателя с магазином по этому заказу, если она была.
+  conversationId: idSchema.nullable(),
   buyerName: z.string(),
   buyerPhone: z.string(),
   // Кто и когда отметил доставку: сканированием QR или администратор без QR.
@@ -571,7 +581,8 @@ export type PushSubscriptionInput = z.infer<typeof pushSubscriptionSchema>
 
 // Один текст для центра уведомлений, push и SMS.
 export function notificationMessage(type: Notification['type'], payload: Notification['payload']): { text: string; url: string } {
-  const { shopName, reason, orderId } = payload
+  const { shopName, reason, orderId, conversationId } = payload
+  const chat = conversationId ? `/chats/${conversationId}` : '/chats'
   const order = orderId ? `/orders/${orderId}` : '/orders'
   const because = reason ? ` Причина: ${reason}` : ''
   switch (type) {
@@ -593,9 +604,86 @@ export function notificationMessage(type: Notification['type'], payload: Notific
       return { text: `Решение по вашей жалобе на заказ №${orderId}.${because}`, url: order }
     case 'complaint.closed':
       return { text: `Решение по жалобе на заказ №${orderId}.${because}`, url: '/seller/orders' }
+    case 'message.new':
+      return { text: `Новое сообщение по заказу №${orderId}.`, url: chat }
+    case 'support.new':
+      return { text: 'Новое обращение в поддержку.', url: '/admin' }
+    case 'support.reply':
+      return { text: 'Поддержка ответила на ваше обращение.', url: chat }
     case 'order.cancelled':
       return { text: `Заказ №${orderId} отменён.${because}`, url: '/seller/orders' }
     case 'order.refunded':
       return { text: `Заказ №${orderId} отменён, деньги возвращаются.${because}`, url: order }
   }
 }
+
+// Чаты. Новые сообщения сервер отмечает событием с номером чата, сами они читаются через API.
+export const SOCKET_PATH = '/api/v1/socket'
+export const MESSAGE_MAX = 2000
+
+export const ticketTopics = ['order', 'payment', 'refund', 'delivery', 'other'] as const
+export const ticketTopicSchema = z.enum(ticketTopics)
+export type TicketTopic = z.infer<typeof ticketTopicSchema>
+export const topicNames: Record<TicketTopic, string> = {
+  order: 'Заказ',
+  payment: 'Оплата',
+  refund: 'Возврат',
+  delivery: 'Доставка',
+  other: 'Другое',
+}
+export const ticketStatusSchema = z.enum(['new', 'in_progress', 'closed'])
+export type TicketStatus = z.infer<typeof ticketStatusSchema>
+export const ticketStatusNames: Record<TicketStatus, string> = { new: 'Новое', in_progress: 'В работе', closed: 'Закрыто' }
+
+export const conversationSchema = z.object({
+  id: idSchema,
+  type: z.enum(['shop', 'support']),
+  // Кем смотрящий приходится чату. observer — администратор читает переписку с магазином и не пишет в неё.
+  role: z.enum(['buyer', 'seller', 'author', 'staff', 'observer']),
+  title: z.string(),
+  orderId: idSchema.nullable(),
+  topic: ticketTopicSchema.nullable(),
+  status: ticketStatusSchema.nullable(),
+  // Кто обратился — только для поддержки.
+  person: z.object({ name: z.string(), phone: z.string() }).nullable(),
+  lastText: z.string(),
+  updatedAt: z.string(),
+  unread: z.number().int(),
+})
+export type Conversation = z.infer<typeof conversationSchema>
+
+export const messageSchema = z.object({
+  id: idSchema,
+  body: z.string(),
+  files: z.array(mediaSchema),
+  mine: z.boolean(),
+  author: z.string(),
+  createdAt: z.string(),
+})
+export type Message = z.infer<typeof messageSchema>
+
+// key придумывает браузер: повторная отправка того же черновика не создаёт второе сообщение.
+export const messageInputSchema = z.object({ key: z.uuid(), body: z.string().trim().max(MESSAGE_MAX, 'Не больше 2000 символов') })
+export type MessageInput = z.infer<typeof messageInputSchema>
+export const ticketInputSchema = z.object({
+  key: z.uuid(),
+  topic: ticketTopicSchema,
+  orderId: idSchema.nullable(),
+  body: z.string().trim().min(3, 'Опишите вопрос').max(MESSAGE_MAX, 'Не больше 2000 символов'),
+})
+export type TicketInput = z.infer<typeof ticketInputSchema>
+export const ticketStatusInputSchema = z.object({ status: ticketStatusSchema })
+export const openChatSchema = z.object({ orderId: idSchema })
+export const createdSchema = z.object({ id: idSchema })
+export const unreadSchema = z.object({ buyer: z.number().int(), seller: z.number().int(), staff: z.number().int() })
+export type Unread = z.infer<typeof unreadSchema>
+
+// Заказы, которые можно приложить к обращению: свои покупки и продажи своего магазина.
+export const ticketOrderSchema = z.object({
+  id: idSchema,
+  side: z.enum(['purchase', 'sale']),
+  shopName: z.string(),
+  total: z.number(),
+  createdAt: z.string(),
+})
+export type TicketOrder = z.infer<typeof ticketOrderSchema>

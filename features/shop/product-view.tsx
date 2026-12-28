@@ -9,7 +9,7 @@ import { Icon } from '@/components/icon'
 import { discountOf, money } from '@/lib/format'
 import { primary, secondary, surface } from '@/lib/styles'
 import { useCartChange, useFavoriteChange, useFavorites } from '@/features/saved/api'
-import { SOON, useBuyerAction, useNotify } from './notice'
+import { useBuyerAction, useNotify } from './notice'
 import { ProductReviews } from './product-reviews'
 
 export function ProductView({ product }: { product: Product }) {
@@ -82,7 +82,10 @@ export function ProductView({ product }: { product: Product }) {
             >
               Купить
             </BusyButton>
-            <button className={secondary} onClick={() => act(() => notify(SOON.chat))}>
+            <button
+              className={secondary}
+              onClick={() => act(() => notify('Чат открывается после оплаты: кнопка «Написать продавцу» будет на странице заказа'))}
+            >
               <Icon name="chat" size={18} />
               Написать продавцу
             </button>

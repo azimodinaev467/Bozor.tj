@@ -61,5 +61,3 @@ export function useBuyerAction() {
     router.push(`/login?next=${encodeURIComponent(next)}`)
   }
 }
-
-export const SOON = { chat: 'Чат с продавцом скоро заработает' }

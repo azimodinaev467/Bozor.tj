@@ -14,6 +14,13 @@ import {
   buyerOrderSchema,
   checkoutPreviewSchema,
   complaintSchema,
+  conversationSchema,
+  createdSchema,
+  messageSchema,
+  notificationMessage,
+  SOCKET_PATH,
+  ticketOrderSchema,
+  unreadSchema,
   qrSchema,
   pageSchema,
   paymentSchema,
@@ -23,12 +30,15 @@ import {
 import { Redis } from 'ioredis'
 import type pg from 'pg'
 import { pino } from 'pino'
+import { io as connect, type Socket } from 'socket.io-client'
 import sharp from 'sharp'
 import request from 'supertest'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createApp, createOrderServices, type AppDeps } from '../src/app'
 import { createPool } from '../src/db/pool'
+import { createRedis } from '../src/db/redis'
 import { createSessions } from '../src/modules/auth/sessions'
+import { createRealtime } from '../src/modules/chat/realtime'
 import { videoType } from '../src/modules/uploads/media'
 import type { PushSender } from '../src/modules/push/push.sender'
 import { createTestDatabase } from './helpers/database'
@@ -981,5 +991,278 @@ describe('тип видео', () => {
     expect(videoType(ftyp('heic'))).toBeNull()
     expect(videoType(Buffer.concat([Buffer.from([0x1a, 0x45, 0xdf, 0xa3]), Buffer.from('....webm')]))).toBe('webm')
     expect(videoType(Buffer.from('<html>'))).toBeNull()
+  })
+})
+
+const messagesOf = async (chat: string, who: Person) =>
+  pageSchema(messageSchema).parse((await get(`/conversations/${chat}/messages`, who).expect(200)).body.data).items
+const chatsOf = async (who: Person, side: 'buyer' | 'seller' = 'buyer') =>
+  pageSchema(conversationSchema).parse((await get(`/conversations?as=${side}`, who).expect(200)).body.data).items
+const unreadOf = async (who: Person) => unreadSchema.parse((await get('/conversations/unread', who).expect(200)).body.data)
+const say = (chat: string, who: Person, body: string, files: Parameters<typeof send>[3] = [], key: string = randomUUID()) =>
+  send(`/conversations/${chat}/messages`, who, { key, body }, files)
+const openChat = async (orderId: string, who: Person) =>
+  createdSchema.parse((await post('/conversations', who, { orderId }).expect(200)).body.data).id
+const noticesOf = async (who: Person, type: string) =>
+  (await pool.query<{ n: number }>('SELECT count(*)::int AS n FROM notifications WHERE user_id = $1 AND type = $2', [who.id, type])).rows[0]
+    ?.n
+
+describe('чат с магазином', () => {
+  it('открывается только по оплаченному заказу и только его сторонами', async () => {
+    await addToCart(other, food.product)
+    await checkout(other, [[food, 'delivery']], 10.1).expect(201)
+    const unpaid = (await orders(other))[0]?.id ?? ''
+    expect((await post('/conversations', other, { orderId: unpaid })).status).toBe(404)
+    expect((await post('/conversations', food.owner, { orderId: unpaid })).status).toBe(404)
+
+    const { id } = await paidOrder(tech)
+    expect((await post('/conversations', other, { orderId: id })).status).toBe(404)
+    expect((await post('/conversations', food.owner, { orderId: id })).status).toBe(404)
+    expect((await post('/conversations', undefined, { orderId: id })).status).toBe(401)
+    const chat = await openChat(id, buyer)
+    expect(await openChat(id, tech.owner)).toBe(chat)
+    expect(await openChat(id, buyer)).toBe(chat)
+    // Пустой чат в списке не показывается.
+    expect(await chatsOf(buyer)).toEqual([])
+  })
+
+  it('переписка, непрочитанные и одно уведомление на пачку сообщений', async () => {
+    const { id } = await paidOrder(food)
+    const chat = await openChat(id, buyer)
+    await say(chat, buyer, 'Здравствуйте').expect(204)
+    await say(chat, buyer, 'Без лука, пожалуйста').expect(204)
+    expect(await noticesOf(food.owner, 'message.new')).toBe(1)
+    expect((await unreadOf(food.owner)).seller).toBe(2)
+    expect((await unreadOf(buyer)).buyer).toBe(0)
+    expect(await chatsOf(food.owner, 'seller')).toMatchObject([
+      { id: chat, role: 'seller', title: 'Тест', orderId: id, lastText: 'Без лука, пожалуйста', unread: 2, person: null },
+    ])
+
+    await post(`/conversations/${chat}/read`, food.owner).expect(204)
+    expect((await unreadOf(food.owner)).seller).toBe(0)
+    await say(chat, food.owner, 'Хорошо').expect(204)
+    expect(await noticesOf(buyer, 'message.new')).toBe(1)
+    expect((await unreadOf(buyer)).buyer).toBe(1)
+    expect(await chatsOf(buyer)).toMatchObject([{ role: 'buyer', title: 'Еда', unread: 1 }])
+    expect((await messagesOf(chat, buyer)).map((m) => [m.body, m.mine, m.author])).toEqual([
+      ['Хорошо', false, 'Еда'],
+      ['Без лука, пожалуйста', true, 'Тест'],
+      ['Здравствуйте', true, 'Тест'],
+    ])
+    const note = await get('/me/notifications', buyer)
+    expect(JSON.stringify(note.body)).toContain(chat)
+    expect(notificationMessage('message.new', { shopName: 'Еда', orderId: id, conversationId: chat }).url).toBe(`/chats/${chat}`)
+  })
+
+  it('чужой не читает и не пишет; администратор только читает', async () => {
+    const { id } = await paidOrder(food)
+    const chat = await openChat(id, buyer)
+    await say(chat, buyer, 'Секрет').expect(204)
+    for (const who of [other, tech.owner]) {
+      expect((await get(`/conversations/${chat}`, who)).status).toBe(404)
+      expect((await get(`/conversations/${chat}/messages`, who)).status).toBe(404)
+      expect((await say(chat, who, 'влезаю')).status).toBe(404)
+      expect((await post(`/conversations/${chat}/read`, who)).status).toBe(404)
+    }
+    expect((await get(`/conversations/${chat}/messages`)).status).toBe(401)
+    const admin = await signIn('admin')
+    expect((await messagesOf(chat, admin)).map((m) => m.body)).toEqual(['Секрет'])
+    expect((await say(chat, admin, 'ответ')).status).toBe(403)
+    await post(`/conversations/${chat}/read`, admin).expect(204)
+    expect((await unreadOf(food.owner)).seller).toBe(1)
+  })
+
+  it('пустое и повторное сообщение', async () => {
+    const { id } = await paidOrder(food)
+    const chat = await openChat(id, buyer)
+    expect((await say(chat, buyer, '   ')).body.error.code).toBe('EMPTY')
+    expect((await say(chat, buyer, 'я'.repeat(2001))).status).toBe(422)
+    const key = randomUUID()
+    const twice = await Promise.all([say(chat, buyer, 'Раз', [], key), say(chat, buyer, 'Раз', [], key)])
+    expect(twice.map((r) => r.status)).toEqual([204, 204])
+    await say(chat, buyer, 'Раз', [['photos', await jpeg(), 'a.jpg']], key).expect(204)
+    expect(await messagesOf(chat, buyer)).toHaveLength(1)
+    expect((await pool.query('SELECT 1 FROM attachments WHERE message_id IS NOT NULL')).rowCount).toBe(0)
+  })
+
+  it('фото и видео видят только участники и администратор', async () => {
+    const { id } = await paidOrder(food)
+    const chat = await openChat(id, buyer)
+    const before = await stored('media')
+    expect((await say(chat, buyer, '', [['video', Buffer.from('не видео'), 'a.mp4']])).body.error.code).toBe('BAD_VIDEO')
+    expect(await stored('media')).toBe(before)
+    await say(chat, buyer, '', [
+      ['photos', await jpeg(), 'a.jpg'],
+      ['video', video, 'a.mp4'],
+    ]).expect(204)
+    const files = (await messagesOf(chat, food.owner))[0]?.files ?? []
+    expect(files.map((f) => f.kind)).toEqual(['photo', 'video'])
+    expect(await chatsOf(buyer)).toMatchObject([{ lastText: 'Фото или видео' }])
+    const admin = await signIn('admin')
+    for (const file of files) {
+      for (const who of [buyer, food.owner, admin]) await request(app).get(file.url).set('Cookie', who.cookie).expect(200)
+      for (const who of [other, tech.owner]) await request(app).get(file.url).set('Cookie', who.cookie).expect(404)
+      await request(app).get(file.url).expect(404)
+    }
+  })
+
+  it('не больше 30 сообщений в минуту', async () => {
+    const { id } = await paidOrder(food)
+    const chat = await openChat(id, buyer)
+    for (let i = 0; i < 30; i++) await say(chat, buyer, `${i}`).expect(204)
+    expect((await say(chat, buyer, 'лишнее')).status).toBe(429)
+    const first = pageSchema(messageSchema).parse((await get(`/conversations/${chat}/messages`, buyer)).body.data)
+    expect(first.items).toHaveLength(30)
+    expect(first.nextCursor).toBeNull()
+  })
+
+  it('администратор видит ссылку на переписку в жалобе', async () => {
+    const order = await received()
+    const chat = await openChat(order.id, buyer)
+    await post(`/orders/${order.id}/not-received`, buyer).expect(204)
+    const admin = await signIn('admin')
+    const complaints = async () => pageSchema(complaintSchema).parse((await get('/admin/complaints', admin)).body.data).items
+    expect((await complaints())[0]?.conversationId).toBeNull()
+    await say(chat, buyer, 'Где заказ?').expect(204)
+    expect((await complaints())[0]?.conversationId).toBe(chat)
+  })
+})
+
+describe('поддержка', () => {
+  const ticket = (
+    who: Person,
+    data: { topic?: string; orderId?: string | null; body?: string; key?: string } = {},
+    files: Parameters<typeof send>[3] = [],
+  ) =>
+    send(
+      '/conversations/support',
+      who,
+      { key: randomUUID(), topic: 'payment', orderId: null, body: 'Деньги списались дважды', ...data },
+      files,
+    )
+  const created = async (who: Person, data: Parameters<typeof ticket>[1] = {}) =>
+    createdSchema.parse((await ticket(who, data).expect(201)).body.data).id
+  const staffList = async (admin: Person, query = '') =>
+    pageSchema(conversationSchema).parse((await get(`/admin/support${query}`, admin).expect(200)).body.data).items
+
+  it('обращение видят автор и администратор, статусы меняются', async () => {
+    const admin = await signIn('admin')
+    const chat = await created(buyer)
+    expect(await noticesOf(admin, 'support.new')).toBe(1)
+    expect((await unreadOf(admin)).staff).toBe(1)
+    expect(await staffList(admin)).toMatchObject([
+      { id: chat, status: 'new', topic: 'payment', unread: 1, role: 'staff', person: { name: 'Тест' } },
+    ])
+    for (const who of [other, food.owner]) {
+      expect((await get(`/conversations/${chat}/messages`, who)).status).toBe(404)
+      expect((await say(chat, who, 'влезаю')).status).toBe(404)
+      expect((await get('/admin/support', who)).status).toBe(403)
+      expect((await post(`/admin/support/${chat}/status`, who, { status: 'closed' })).status).toBe(403)
+    }
+    expect((await get('/admin/support')).status).toBe(401)
+    expect((await ticket(buyer, {}).set('Cookie', '')).status).toBe(401)
+
+    await say(chat, admin, 'Проверим').expect(204)
+    expect(await noticesOf(buyer, 'support.reply')).toBe(1)
+    expect((await unreadOf(admin)).staff).toBe(0)
+    expect((await messagesOf(chat, buyer))[0]).toMatchObject({ mine: false, author: 'Поддержка' })
+    expect((await messagesOf(chat, admin))[0]?.mine).toBe(true)
+    expect(await chatsOf(buyer)).toMatchObject([{ role: 'author', status: 'in_progress', title: 'Поддержка · Оплата', unread: 1 }])
+
+    await post(`/admin/support/${chat}/status`, admin, { status: 'closed' }).expect(204)
+    expect(await staffList(admin, '?status=new')).toEqual([])
+    expect((await staffList(admin, '?status=closed')).map((c) => c.id)).toEqual([chat])
+    await say(chat, buyer, 'Ещё вопрос').expect(204)
+    expect((await chatsOf(buyer))[0]?.status).toBe('new')
+    const audit = await pool.query("SELECT 1 FROM audit_log WHERE action = 'ticket.status'")
+    expect(audit.rowCount).toBe(1)
+  })
+
+  it('заказ к обращению — только свой', async () => {
+    const { id } = await paidOrder(food)
+    const listed = async (who: Person) => ticketOrderSchema.array().parse((await get('/conversations/orders', who)).body.data)
+    expect(await listed(buyer)).toMatchObject([{ id, side: 'purchase', shopName: 'Еда' }])
+    expect(await listed(food.owner)).toMatchObject([{ id, side: 'sale' }])
+    expect(await listed(other)).toEqual([])
+    expect((await ticket(other, { orderId: id })).status).toBe(404)
+    expect((await ticket(tech.owner, { orderId: id })).status).toBe(404)
+    await ticket(food.owner, { orderId: id, topic: 'delivery' }).expect(201)
+    await ticket(buyer, { orderId: id, topic: 'order' }).expect(201)
+    expect((await ticket(buyer, { topic: 'жалоба' })).status).toBe(422)
+    expect((await ticket(buyer, { body: ' ' })).status).toBe(422)
+  })
+
+  it('повторная отправка не создаёт второе обращение, файлы закрыты', async () => {
+    const key = randomUUID()
+    const photo = await jpeg()
+    const results = await Promise.all([
+      ticket(buyer, { key }, [['photos', photo, 'a.jpg']]),
+      ticket(buyer, { key }, [['photos', photo, 'a.jpg']]),
+    ])
+    expect(results.map((r) => r.status)).toEqual([201, 201])
+    const ids = results.map((r) => createdSchema.parse(r.body.data).id)
+    expect(ids[0]).toBe(ids[1])
+    expect((await pool.query("SELECT 1 FROM conversations WHERE type = 'support'")).rowCount).toBe(1)
+    expect((await pool.query('SELECT 1 FROM attachments')).rowCount).toBe(1)
+    const file = (await messagesOf(ids[0] ?? '', buyer))[0]?.files[0]?.url ?? ''
+    await request(app).get(file).set('Cookie', buyer.cookie).expect(200)
+    await request(app).get(file).set('Cookie', other.cookie).expect(404)
+  })
+})
+
+describe('мгновенные сообщения', () => {
+  it('событие получают только участники; гость и чужой сайт не подключаются', async () => {
+    // Настройки Redis как на сервере: команды без соединения сразу отклоняются.
+    const url = new URL(process.env.REDIS_URL ?? 'redis://localhost:6379')
+    url.pathname = '/10'
+    const fresh = createRedis(url.toString(), deps.logger)
+    const realtime = createRealtime({ pool, redis: fresh, corsOrigin: ORIGIN, production: false, logger: deps.logger })
+    const live = createApp({ ...deps, realtime })
+    const server = live.listen(0)
+    // Сразу после старта соединения с Redis ещё нет: сервер не должен падать.
+    realtime.attach(server)
+    await vi.waitFor(() => expect(fresh.status).toBe('ready'))
+    const address = `http://localhost:${(server.address() as AddressInfo).port}`
+    const sockets: Socket[] = []
+    const open = (cookie: string, origin = ORIGIN) =>
+      new Promise<{ socket: Socket; events: unknown[] }>((resolve, reject) => {
+        const socket = connect(address, {
+          path: SOCKET_PATH,
+          addTrailingSlash: false,
+          transports: ['websocket'],
+          reconnection: false,
+          extraHeaders: { cookie, origin },
+        })
+        sockets.push(socket)
+        const events: unknown[] = []
+        socket.on('chat', (event: unknown) => events.push(event))
+        socket.on('connect', () => resolve({ socket, events }))
+        socket.on('connect_error', reject)
+      })
+    try {
+      await expect(open('')).rejects.toThrow()
+      await expect(open('sid=podelka')).rejects.toThrow()
+      await expect(open(buyer.cookie, 'https://evil.example')).rejects.toThrow()
+
+      const { id } = await paidOrder(food)
+      const chat = await openChat(id, buyer)
+      const admin = await signIn('admin')
+      const [shop, mine, stranger, staff] = await Promise.all([food.owner, buyer, other, admin].map((who) => open(who.cookie)))
+      const sent = await request(server)
+        .post(`/api/v1/conversations/${chat}/messages`)
+        .set('Origin', ORIGIN)
+        .set('Cookie', buyer.cookie)
+        .field('data', JSON.stringify({ key: randomUUID(), body: 'Здравствуйте' }))
+      expect(sent.status).toBe(204)
+      await vi.waitFor(() => expect(shop?.events).toEqual([{ conversationId: chat }]))
+      await vi.waitFor(() => expect(mine?.events).toEqual([{ conversationId: chat }]))
+      expect(stranger?.events).toEqual([])
+      expect(staff?.events).toEqual([])
+    } finally {
+      for (const socket of sockets) socket.disconnect()
+      realtime.close()
+      fresh.disconnect()
+      await new Promise((resolve) => server.close(resolve))
+    }
   })
 })

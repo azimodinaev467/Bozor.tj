@@ -18,6 +18,9 @@ import { createHealthRepository, type HealthRepository } from './modules/health/
 import { healthRoutes } from './modules/health/health.routes'
 import type { SmsSender } from './modules/sms/sms.sender'
 import { categoryRoutes } from './modules/catalog/categories.routes'
+import { createChatService } from './modules/chat/chat'
+import { adminSupportRoutes, chatRoutes } from './modules/chat/chat.routes'
+import type { Notifier } from './modules/chat/realtime'
 import { createNotificationsRepository } from './modules/notifications/notifications.repository'
 import { notificationRoutes } from './modules/notifications/notifications.routes'
 import { createSellersRepository } from './modules/sellers/sellers.repository'
@@ -68,6 +71,8 @@ export interface AppDeps {
   trustProxy?: string
   health?: HealthRepository
   push?: PushSender | null
+  // Мгновенные события чата. Без него чат работает обычными запросами.
+  realtime?: Notifier
 }
 
 // Заказы и отправка уведомлений нужны и запросам, и фоновым задачам.
@@ -147,6 +152,7 @@ export function createApp(deps: AppDeps) {
 
   const { orders, complaints, reviews, media, subscriptions, testPayments } = createOrderServices(deps)
   const money = createMoneyService(pool)
+  const chat = createChatService({ pool, media, limiter, notifier: deps.realtime ?? { send: () => {} } })
 
   // Всё под этими путями закрыто по роли, в том числе маршруты будущих этапов.
   const seller = Router()
@@ -164,9 +170,10 @@ export function createApp(deps: AppDeps) {
   admin.use('/reviews', adminReviewRoutes(reviews))
   admin.use('/payouts', adminPayoutRoutes(money))
   admin.use('/settings', adminSettingsRoutes(money))
+  admin.use('/support', adminSupportRoutes(chat))
   app.use('/api/v1/admin', auth, requireRole('admin'), admin)
 
-  // Только для вошедших. Чаты появятся позже, защита стоит уже сейчас.
+  // Только для вошедших.
   app.use(['/api/v1/cart', '/api/v1/me/favorites', '/api/v1/checkout', '/api/v1/orders', '/api/v1/conversations'], auth)
   const saved = createSavedRepository(pool)
   app.use('/api/v1/cart', cartRoutes(saved))
@@ -175,6 +182,7 @@ export function createApp(deps: AppDeps) {
 
   app.use('/api/v1/checkout', checkoutRoutes(orders, testPayments))
   app.use('/api/v1/orders', orderRoutes(orders, complaints, reviews, media.receive))
+  app.use('/api/v1/conversations', chatRoutes(chat, media.receive))
   app.use('/api/v1/me/push', auth, pushRoutes({ repository: subscriptions, sender: deps.push ?? null, limiter }))
 
   app.use('/api/v1/categories', categoryRoutes(pool))

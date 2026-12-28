@@ -2,6 +2,7 @@
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { useState, type ReactNode } from 'react'
+import { ChatRealtime } from '@/features/chat/realtime'
 
 const noRetryStatuses = [401, 403, 404]
 
@@ -21,5 +22,10 @@ export function QueryProvider({ children }: { children: ReactNode }) {
         },
       }),
   )
-  return <QueryClientProvider client={client}>{children}</QueryClientProvider>
+  return (
+    <QueryClientProvider client={client}>
+      {children}
+      <ChatRealtime />
+    </QueryClientProvider>
+  )
 }

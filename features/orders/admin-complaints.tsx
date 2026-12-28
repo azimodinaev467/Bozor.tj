@@ -5,6 +5,7 @@ import { useState } from 'react'
 import { BusyButton } from '@/components/busy'
 import { Empty, LoadError, Loading } from '@/components/query-state'
 import { FormError } from '@/features/auth/auth-card'
+import { Thread } from '@/features/chat/thread'
 import { BlockShop } from '@/features/sellers/block-shop'
 import { money } from '@/lib/format'
 import { field, primary, secondary, surface } from '@/lib/styles'
@@ -112,6 +113,19 @@ function Decision({ item }: { item: Complaint }) {
   )
 }
 
+// Переписка открывается только по кнопке: читать её без нужды незачем.
+function Correspondence({ id }: { id: string }) {
+  const [shown, setShown] = useState(false)
+  return (
+    <div className="grid gap-3">
+      <button type="button" className={`${secondary} justify-self-start`} aria-expanded={shown} onClick={() => setShown(!shown)}>
+        {shown ? 'Скрыть переписку' : 'Переписка по заказу'}
+      </button>
+      {shown && <Thread id={id} />}
+    </div>
+  )
+}
+
 function ComplaintCard({ item }: { item: Complaint }) {
   return (
     <article aria-label={`Жалоба по заказу №${item.orderId}`} className={`${surface} grid gap-3 p-4`}>
@@ -149,6 +163,7 @@ function ComplaintCard({ item }: { item: Complaint }) {
         )}
         <MediaList files={item.files} />
       </div>
+      {item.conversationId && <Correspondence id={item.conversationId} />}
       {item.status === 'open' ? (
         <Decision item={item} />
       ) : (

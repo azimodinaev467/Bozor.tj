@@ -5,13 +5,25 @@ import { CARD, FROM, THUMB, toCard, VISIBLE, type CardRow } from '../products/pr
 
 const outOfStock = () => new AppError(409, 'OUT_OF_STOCK', 'Больше нет в наличии')
 
+const ownProduct = () => new AppError(403, 'OWN_PRODUCT', 'Нельзя покупать товары своего магазина')
+
 // Корзина и избранное: всегда только записи самого пользователя.
 export function createSavedRepository(pool: pg.Pool) {
   // Добавить можно только то, что видно покупателю.
-  async function visibleStock(productId: string): Promise<number> {
-    const { rows } = await pool.query<{ stock: number | null }>(`SELECT p.stock ${FROM} WHERE p.id = $1 AND ${VISIBLE}`, [productId])
+  async function visible(productId: string) {
+    const { rows } = await pool.query<{ stock: number | null; ownerId: string }>(
+      `SELECT p.stock, s.owner_id AS "ownerId" ${FROM} WHERE p.id = $1 AND ${VISIBLE}`,
+      [productId],
+    )
     if (!rows[0]) throw new NotFoundError()
-    return Math.min(rows[0].stock ?? QTY_MAX, QTY_MAX)
+    return { max: Math.min(rows[0].stock ?? QTY_MAX, QTY_MAX), ownerId: rows[0].ownerId }
+  }
+
+  // В корзину — только чужой товар: у своего магазина покупать нельзя.
+  async function buyableStock(userId: string, productId: string): Promise<number> {
+    const { max, ownerId } = await visible(productId)
+    if (ownerId === userId) throw ownProduct()
+    return max
   }
 
   async function assertRoom(table: 'cart_items' | 'favorites', userId: string, productId: string, limit: number) {
@@ -37,20 +49,20 @@ export function createSavedRepository(pool: pg.Pool) {
     async cart(userId: string): Promise<CartItem[]> {
       const { rows } = await pool.query<CardRow & { qty: number; stock: number | null }>(
         `SELECT ${CARD}, ${THUMB}, p.stock, x.qty ${FROM} JOIN cart_items x ON x.product_id = p.id
-         WHERE x.user_id = $1 AND ${VISIBLE} ORDER BY x.created_at DESC, p.id DESC`,
+         WHERE x.user_id = $1 AND s.owner_id <> x.user_id AND ${VISIBLE} ORDER BY x.created_at DESC, p.id DESC`,
         [userId],
       )
       return rows.map(({ qty, stock, ...row }) => ({ ...toCard(row), qty, stock }))
     },
 
     async addToCart(userId: string, productId: string) {
-      const max = await visibleStock(productId)
+      const max = await buyableStock(userId, productId)
       if (max < 1) throw outOfStock()
       await write(userId, productId, 1, 'cart_items.qty + 1', max)
     },
 
     async setQty(userId: string, productId: string, qty: number) {
-      const max = await visibleStock(productId)
+      const max = await buyableStock(userId, productId)
       if (qty > max) throw outOfStock()
       await write(userId, productId, qty, 'EXCLUDED.qty', max)
     },
@@ -69,7 +81,7 @@ export function createSavedRepository(pool: pg.Pool) {
     },
 
     async addFavorite(userId: string, productId: string) {
-      await visibleStock(productId)
+      await visible(productId)
       await assertRoom('favorites', userId, productId, FAVORITES_LIMIT)
       await pool.query('INSERT INTO favorites (user_id, product_id) VALUES ($1, $2) ON CONFLICT DO NOTHING', [userId, productId])
     },

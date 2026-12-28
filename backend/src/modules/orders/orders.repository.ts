@@ -65,7 +65,7 @@ export async function cartLines(db: pg.ClientBase | pg.Pool, userId: string, loc
     `SELECT p.id AS "productId", p.title, p.price, x.qty, p.stock, s.id AS "shopId", s.name AS "shopName",
             s.city || ', ' || s.address AS "shopAddress"
      ${FROM} JOIN cart_items x ON x.product_id = p.id
-     WHERE x.user_id = $1 AND ${VISIBLE} ORDER BY p.id ${lock ? 'FOR UPDATE OF p' : ''}`,
+     WHERE x.user_id = $1 AND s.owner_id <> x.user_id AND ${VISIBLE} ORDER BY p.id ${lock ? 'FOR UPDATE OF p' : ''}`,
     [userId],
   )
   return rows

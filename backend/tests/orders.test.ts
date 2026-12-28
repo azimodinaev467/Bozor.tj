@@ -295,6 +295,67 @@ describe('доступ', () => {
   })
 })
 
+describe('свой магазин', () => {
+  it('продавец не добавит и не купит свой товар, чужой купит', async () => {
+    const own = food.owner
+    for (const attempt of [
+      request(app).post(`/api/v1/cart/${food.product}`),
+      request(app).put(`/api/v1/cart/${food.product}`).send({ qty: 2 }),
+    ]) {
+      const refused = await attempt.set('Cookie', own.cookie).set('Origin', ORIGIN)
+      expect(refused.status).toBe(403)
+      expect(refused.body.error.code).toBe('OWN_PRODUCT')
+    }
+
+    // Даже если товар как-то оказался в корзине, заказ по нему не создаётся.
+    await pool.query('INSERT INTO cart_items (user_id, product_id, qty) VALUES ($1, $2, 1)', [own.id, food.product])
+    const cart = await request(app).get('/api/v1/cart').set('Cookie', own.cookie)
+    expect(cart.body.data).toEqual([])
+    const preview = await request(app).get('/api/v1/checkout/preview').set('Cookie', own.cookie)
+    expect(preview.body.data.shops).toEqual([])
+    const checkout = await request(app)
+      .post('/api/v1/checkout')
+      .set('Cookie', own.cookie)
+      .set('Origin', ORIGIN)
+      .send({
+        key: randomUUID(),
+        choices: [{ shopId: food.id, type: 'pickup' }],
+        contact: { name: 'Тест', phone: '900000000', address: '' },
+        expectedTotal: 45,
+      })
+    expect(checkout.status).toBe(422)
+    expect(checkout.body.error.code).toBe('EMPTY_CART')
+    const orders = await pool.query('SELECT 1 FROM orders WHERE buyer_id = $1', [own.id])
+    expect(orders.rowCount).toBe(0)
+
+    const other = await request(app).post(`/api/v1/cart/${tech.product}`).set('Cookie', own.cookie).set('Origin', ORIGIN)
+    expect(other.status).toBe(204)
+  })
+
+  it('отзыв на товар своего магазина не принимает база', async () => {
+    const order = await pool.query<{ id: string }>(
+      'INSERT INTO checkouts (user_id, total, idempotency_key, expires_at) VALUES ($1, 1, gen_random_uuid(), now()) RETURNING id',
+      [buyer.id],
+    )
+    const created = await pool.query<{ id: string }>(
+      "INSERT INTO orders (checkout_id, shop_id, buyer_id, subtotal, delivery_price, delivery_type, delivery_address) VALUES ($1, $2, $3, 1, 0, 'pickup', '{}') RETURNING id",
+      [order.rows[0]?.id, food.id, buyer.id],
+    )
+    const item = await pool.query<{ id: string }>(
+      "INSERT INTO order_items (order_id, product_id, title, price, qty) VALUES ($1, $2, 'т', 1, 1) RETURNING id",
+      [created.rows[0]?.id, food.product],
+    )
+    const review = (userId: string) =>
+      pool.query('INSERT INTO reviews (order_item_id, product_id, user_id, rating) VALUES ($1, $2, $3, 5)', [
+        item.rows[0]?.id,
+        food.product,
+        userId,
+      ])
+    await expect(review(food.owner.id)).rejects.toThrow('review of own shop')
+    await expect(review(buyer.id)).resolves.toBeDefined()
+  })
+})
+
 describe('получение по QR и коду', () => {
   it('QR есть только у покупателя, чужой магазин и повтор не принимаются', async () => {
     const { id } = await paidOrder(food)

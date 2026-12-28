@@ -16,7 +16,7 @@ export async function generateMetadata({ searchParams }: Props) {
     title: query.page > 1 ? `${name}, страница ${query.page}` : name,
     description: query.tab
       ? `${name} на Bozor.tj: товары магазинов Таджикистана с ценами в сомони.`
-      : 'Все товары и услуги магазинов Таджикистана по категориям, с ценами в сомони.',
+      : 'Все товары магазинов Таджикистана по категориям, с ценами в сомони.',
     path: listPath('/catalog', query),
   })
 }

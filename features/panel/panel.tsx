@@ -1,6 +1,7 @@
 'use client'
 
 import Link from 'next/link'
+import { usePathname } from 'next/navigation'
 import { useState } from 'react'
 import { Icon } from '@/components/icon'
 import { Logo } from '@/components/logo'
@@ -13,11 +14,20 @@ import { useLogout } from '@/features/auth/api'
 import { PanelBody } from '@/features/panel/panel-body'
 import { AdminApplications } from '@/features/sellers/admin-applications'
 import { useShop } from '@/features/sellers/api'
-import { SellerHome, soonSections } from '@/features/sellers/seller-home'
+import { SellerHome, sellerPaths, soonSections } from '@/features/sellers/seller-home'
 import { BusyButton } from '@/components/busy'
 
+const tab = {
+  row: 'min-h-11 gap-3 px-3 text-left text-sm',
+  // Плитка на телефоне, строка на компьютере.
+  tile: 'min-h-16 flex-col justify-center gap-1 px-1 text-center text-xs lg:min-h-11 lg:flex-row lg:justify-start lg:gap-3 lg:px-3 lg:text-left lg:text-sm',
+}
+
 export function Panel({ admin }: { admin: boolean }) {
-  const { section, drawer, setDrawer, panelGo } = useStore()
+  const store = useStore()
+  const { drawer, setDrawer, panelGo } = store
+  const pathname = usePathname()
+  const section = admin ? store.section : (Object.keys(sellerPaths).find((name) => sellerPaths[name] === pathname) ?? 'Обзор')
   const panel = admin ? 'Администратор' : 'Продавец'
   const logout = useLogout()
   const shop = useShop(!admin)
@@ -26,7 +36,11 @@ export function Panel({ admin }: { admin: boolean }) {
   const [visit, setVisit] = useState(0)
   const openSection = (label: string) => {
     setVisit(visit + 1)
-    panelGo(label)
+    if (admin) return panelGo(label)
+    const path = sellerPaths[label] ?? '/seller'
+    // Без запроса к серверу: доступ уже проверен, данные разделы берут из API сами.
+    if (path !== pathname) window.history.pushState(null, '', path)
+    window.scrollTo(0, 0)
   }
   return (
     <div className="min-h-screen bg-canvas text-ink">
@@ -54,20 +68,28 @@ export function Panel({ admin }: { admin: boolean }) {
       </header>
       <main className={`${wrap} grid gap-5 py-6 lg:grid-cols-[230px_minmax(0,1fr)] lg:py-9`}>
         <aside className={`${surface} h-fit p-2 lg:p-3`}>
-          <button className={`${secondary} w-full justify-start lg:hidden`} aria-expanded={drawer} onClick={() => setDrawer(!drawer)}>
-            <Icon name="menu" /> Меню панели
-          </button>
-          <nav aria-label="Разделы панели" className={`${drawer ? 'grid' : 'hidden'} gap-1 pt-2 lg:grid lg:pt-0`}>
+          {admin && (
+            <button className={`${secondary} w-full justify-start lg:hidden`} aria-expanded={drawer} onClick={() => setDrawer(!drawer)}>
+              <Icon name="menu" /> Меню панели
+            </button>
+          )}
+          {/* У продавца на телефоне все разделы на виду и открываются одним касанием. */}
+          <nav
+            aria-label="Разделы панели"
+            className={admin ? `${drawer ? 'grid' : 'hidden'} gap-1 pt-2 lg:grid lg:pt-0` : 'grid grid-cols-3 gap-1 lg:grid-cols-1'}
+          >
             {panelNav[panel].map(([label, icon]) => (
               <button
                 key={label}
                 aria-current={section === label ? 'page' : undefined}
                 onClick={() => openSection(label)}
-                className={`flex min-h-11 cursor-pointer items-center gap-3 rounded-2xl px-3 text-left text-sm font-semibold ${section === label ? 'bg-brand text-white' : 'hover:bg-soft'}`}
+                className={`flex cursor-pointer items-center rounded-2xl font-semibold ${admin ? tab.row : tab.tile} ${section === label ? 'bg-brand text-white' : 'hover:bg-soft'}`}
               >
                 <Icon name={icon} size={19} />
                 {label}
-                {!admin && label in soonSections && <span className="ml-auto text-xs font-normal opacity-70">Скоро</span>}
+                {!admin && label in soonSections && (
+                  <span className="text-[11px] leading-none font-normal opacity-70 lg:ml-auto lg:text-xs">Скоро</span>
+                )}
               </button>
             ))}
           </nav>

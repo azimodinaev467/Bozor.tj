@@ -14,6 +14,7 @@ const upload = multer({
   limits: { fileSize: LOGO_MAX_BYTES, files: PHOTOS_MAX, fields: 1, fieldSize: 20_000 },
 })
 export const logoUpload = upload.single('logo')
+export const avatarUpload = upload.single('avatar')
 export const photosUpload = upload.array('photos', PHOTOS_MAX)
 
 export const imageUrl = (file: string) => `/api/v1/uploads/${file}`

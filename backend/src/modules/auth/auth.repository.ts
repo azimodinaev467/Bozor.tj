@@ -6,13 +6,14 @@ export interface UserRecord {
   id: string
   name: string
   phone: string
+  avatar: string | null
   passwordHash: string
   blocked: boolean
   roles: Role[]
 }
 
 const SELECT_USER = `
-  SELECT u.id, u.name, u.phone, u.password_hash AS "passwordHash", u.blocked_at IS NOT NULL AS blocked,
+  SELECT u.id, u.name, u.phone, u.avatar, u.password_hash AS "passwordHash", u.blocked_at IS NOT NULL AS blocked,
          COALESCE(array_agg(r.role) FILTER (WHERE r.role IS NOT NULL), '{}') AS roles
   FROM users u LEFT JOIN user_roles r ON r.user_id = u.id`
 
@@ -30,6 +31,15 @@ export function createAuthRepository(pool: pg.Pool) {
     findById: (id: string) => findOne('u.id', id),
     findByPhone: (phone: string) => findOne('u.phone', phone),
 
+    // Возвращает прежний файл. Строка блокируется, чтобы две загрузки подряд не оставили лишний.
+    async setAvatar(userId: string, file: string): Promise<string | null> {
+      const result = await pool.query<{ previous: string | null }>(
+        `UPDATE users u SET avatar = $2 FROM (SELECT id, avatar FROM users WHERE id = $1 FOR UPDATE) old
+         WHERE u.id = old.id RETURNING old.avatar AS previous`,
+        [userId, file],
+      )
+      return result.rows[0]?.previous ?? null
+    },
     async saveCode(code: { phone: string; purpose: CodePurpose; hash: string; txnId: string; ttlSeconds: number }): Promise<string> {
       const result = await pool.query<{ id: string }>(
         `INSERT INTO sms_codes (phone, purpose, code_hash, txn_id, expires_at)

@@ -21,13 +21,13 @@ const addUser = (phone: string) =>
   pool.query("INSERT INTO users (name, phone, password_hash) VALUES ('Тест', $1, 'x') RETURNING id", [phone])
 
 describe('схема базы', () => {
-  it('создаёт все таблицы и 9 категорий', async () => {
+  it('создаёт все таблицы и 6 категорий', async () => {
     const tables = await pool.query(
       "SELECT count(*)::int AS n FROM information_schema.tables WHERE table_schema = 'public' AND table_name <> 'pgmigrations'",
     )
     expect(tables.rows[0].n).toBe(32)
     const categories = await pool.query('SELECT count(*)::int AS n FROM categories')
-    expect(categories.rows[0].n).toBe(9)
+    expect(categories.rows[0].n).toBe(6)
   })
 
   it('не принимает неверный и повторный телефон', async () => {

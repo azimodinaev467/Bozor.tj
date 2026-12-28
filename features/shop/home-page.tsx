@@ -3,6 +3,7 @@ import Link from 'next/link'
 import { Icon } from '@/components/icon'
 import { CategoryTiles } from '@/features/catalog/category-tiles'
 import { ProductGrid } from '@/features/catalog/product-grid'
+import { primary } from '@/lib/styles'
 
 const tabs: [ProductTab, string][] = [
   ['hits', 'Хиты'],
@@ -11,7 +12,14 @@ const tabs: [ProductTab, string][] = [
 ]
 const more = 'flex min-h-11 items-center gap-2 text-sm font-semibold text-brand'
 
-export function HomePage({ categories, products, tab }: { categories: PublicCategory[]; products: ProductCard[]; tab: ProductTab }) {
+interface Props {
+  categories: PublicCategory[]
+  products: ProductCard[]
+  tab: ProductTab
+  seller: boolean
+}
+
+export function HomePage({ categories, products, tab, seller }: Props) {
   return (
     <>
       <h1 className="sr-only">Bozor.tj — маркетплейс Таджикистана</h1>
@@ -37,6 +45,12 @@ export function HomePage({ categories, products, tab }: { categories: PublicCate
           </Link>
         </div>
       </section>
+      {seller && (
+        <Link href="/seller" prefetch={false} className={`${primary} mb-5 w-full lg:mt-6 lg:mb-0 lg:w-auto`}>
+          <Icon name="box" size={20} />
+          Мой магазин
+        </Link>
+      )}
       <section className="lg:mt-10">
         <div className="mb-4 flex items-center justify-between gap-2">
           <h2 className="text-lg font-extrabold tracking-tight sm:text-3xl">Категории</h2>

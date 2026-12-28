@@ -10,7 +10,7 @@ export async function generateMetadata({ searchParams }: Props) {
   const { q } = productQuerySchema.parse(await searchParams)
   return pageMeta({
     title: q ? `Поиск: ${q}` : 'Поиск',
-    description: q ? `Результаты поиска «${q}» на Bozor.tj.` : 'Поиск товаров и услуг на Bozor.tj.',
+    description: q ? `Результаты поиска «${q}» на Bozor.tj.` : 'Поиск товаров на Bozor.tj.',
     path: '/search',
     index: false,
   })

@@ -5,6 +5,7 @@ import type { Logger } from 'pino'
 import { AppError } from '../../errors/app-error'
 import type { RateLimiter } from '../../http/rate-limit'
 import type { SmsSender } from '../sms/sms.sender'
+import { logoUrl } from '../uploads/images'
 import type { AuthRepository, CodePurpose, UserRecord } from './auth.repository'
 import type { Sessions } from './sessions'
 
@@ -18,7 +19,7 @@ const LOGIN_WINDOW = 15 * 60
 const badCredentials = () => new AppError(401, 'BAD_CREDENTIALS', 'Неверный телефон или пароль')
 const badCode = () => new AppError(400, 'BAD_CODE', 'Код неверный или устарел. Запросите новый')
 
-export const toUser = ({ id, name, phone, roles }: UserRecord): User => ({ id, name, phone, roles })
+export const toUser = ({ id, name, phone, avatar, roles }: UserRecord): User => ({ id, name, phone, avatar: logoUrl(avatar), roles })
 
 export function createAuthService(deps: {
   repository: AuthRepository

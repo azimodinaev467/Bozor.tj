@@ -27,7 +27,7 @@ const CLOSED: Record<string, Role | undefined> = {
 const section = (file: string) => file.split('/').find((part, i) => i > 1 && !part.startsWith('(')) ?? ''
 const closed = Object.keys(pages).filter((file) => section(file) in CLOSED)
 
-const user = (...roles: Role[]): User => ({ id: '1', name: 'Тест', phone: '992900000001', roles })
+const user = (...roles: Role[]): User => ({ id: '1', name: 'Тест', phone: '992900000001', avatar: null, roles })
 const session = (value: User | null) => vi.mocked(getSession).mockResolvedValue(value)
 
 beforeEach(() => vi.mocked(getSession).mockReset())

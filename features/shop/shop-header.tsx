@@ -1,6 +1,7 @@
 'use client'
 
 import Link from 'next/link'
+import { Avatar } from '@/components/avatar'
 import { Icon } from '@/components/icon'
 import { Logo } from '@/components/logo'
 import { useMe } from '@/features/auth/api'
@@ -10,10 +11,12 @@ import { wrap } from '@/lib/styles'
 import { deskNav, isCurrent, isPublic } from './nav'
 
 const round = 'grid size-11 cursor-pointer place-items-center rounded-full hover:bg-header-active'
+const searchFocus = 'has-[input:focus-visible]:outline-2 has-[input:focus-visible]:outline-offset-2 has-[input:focus-visible]:outline-brand'
 
 export function ShopHeader({ query = '' }: { query?: string }) {
   const pathname = usePathname()
-  const signedIn = !!useMe().data
+  const user = useMe().data
+  const signedIn = !!user
   const home = pathname === '/'
   return (
     <>
@@ -29,22 +32,28 @@ export function ShopHeader({ query = '' }: { query?: string }) {
             >
               Bozor<span>.tj</span>
             </Link>
-            <Link
-              href="/profile/notifications"
-              prefetch={signedIn}
-              aria-label="Уведомления"
-              className="grid size-11 cursor-pointer place-items-center rounded-full hover:bg-header-active"
-            >
-              <Icon name="bell" size={24} />
-            </Link>
+            <div className="flex items-center gap-1">
+              <Link href="/profile/notifications" prefetch={signedIn} aria-label="Уведомления" className={round}>
+                <Icon name="bell" size={24} />
+              </Link>
+              {user && (
+                <Link href="/profile" aria-label="Профиль" className={round}>
+                  <Avatar name={user.name} src={user.avatar} />
+                </Link>
+              )}
+            </div>
           </div>
-          <Form action="/search" role="search" className="flex h-11 items-center gap-2 rounded-full bg-header-control pr-4 pl-1 text-ink">
-            <button aria-label="Найти" className="grid size-11 shrink-0 cursor-pointer place-items-center text-header-ink">
+          <Form
+            action="/search"
+            role="search"
+            className={`flex h-11 items-center gap-2 rounded-full bg-header-control pr-4 pl-1 text-ink ${searchFocus}`}
+          >
+            <button aria-label="Найти" className="grid size-11 shrink-0 cursor-pointer place-items-center rounded-full text-header-ink">
               <Icon name="search" size={20} />
             </button>
             <input
               aria-label="Поиск товаров"
-              className="h-full min-w-0 flex-1 bg-transparent text-sm placeholder:text-muted"
+              className="h-full min-w-0 flex-1 bg-transparent text-sm placeholder:text-muted focus-visible:outline-none"
               placeholder="Найти товар..."
               name="q"
               key={query}
@@ -98,14 +107,14 @@ export function ShopHeader({ query = '' }: { query?: string }) {
           <Form
             action="/search"
             role="search"
-            className="order-3 flex h-12 w-full min-w-0 items-center gap-2 rounded-full bg-header-control px-4 text-ink lg:order-none lg:max-w-xl lg:flex-1"
+            className={`order-3 flex h-12 w-full min-w-0 items-center gap-2 rounded-full bg-header-control px-4 text-ink lg:order-none lg:max-w-xl lg:flex-1 ${searchFocus}`}
           >
-            <button aria-label="Найти" className="grid size-11 shrink-0 cursor-pointer place-items-center text-header-ink">
+            <button aria-label="Найти" className="grid size-11 shrink-0 cursor-pointer place-items-center rounded-full text-header-ink">
               <Icon name="search" size={20} />
             </button>
             <input
               aria-label="Поиск товаров"
-              className="h-full min-w-0 flex-1 bg-transparent text-sm placeholder:text-muted"
+              className="h-full min-w-0 flex-1 bg-transparent text-sm placeholder:text-muted focus-visible:outline-none"
               placeholder="Найти товар..."
               name="q"
               key={query}
@@ -120,7 +129,7 @@ export function ShopHeader({ query = '' }: { query?: string }) {
               <Icon name="cart" size={25} />
             </Link>
             <Link href="/profile" prefetch={signedIn} aria-label="Профиль" className={round}>
-              <Icon name="user" size={25} />
+              {user ? <Avatar name={user.name} src={user.avatar} /> : <Icon name="user" size={25} />}
             </Link>
           </div>
         </div>

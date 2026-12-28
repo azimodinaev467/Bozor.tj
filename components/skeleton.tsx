@@ -28,5 +28,5 @@ export const ProductSkeleton = () => (
 )
 
 export const HomeSkeleton = () => (
-  <Skeleton className="grid grid-cols-3 gap-x-2.5 gap-y-4 sm:gap-x-5 md:grid-cols-5">{blocks(9, 'aspect-square')}</Skeleton>
+  <Skeleton className="grid grid-cols-3 gap-x-2.5 gap-y-4 sm:gap-x-5 md:grid-cols-6">{blocks(6, 'aspect-square')}</Skeleton>
 )

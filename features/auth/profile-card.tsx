@@ -4,6 +4,7 @@ import Link from 'next/link'
 import { BusyButton } from '@/components/busy'
 import { primary, secondary, surface } from '@/lib/styles'
 import { useLogout, useMe } from './api'
+import { AvatarField } from './avatar-field'
 
 export function ProfileCard() {
   const me = useMe()
@@ -35,6 +36,7 @@ export function ProfileCard() {
           </>
         )
       )}
+      {user && <AvatarField user={user} />}
     </div>
   )
 }

@@ -37,7 +37,13 @@ export const registerSchema = z.object({ name: nameSchema, phone: phoneInputSche
 export const loginSchema = z.object({ phone: phoneInputSchema, password: z.string().min(1, 'Введите пароль').max(128) })
 export const resetPasswordSchema = z.object({ phone: phoneInputSchema, password: passwordSchema, code: smsCodeSchema })
 
-export const userSchema = z.object({ id: z.string(), name: z.string(), phone: phoneSchema, roles: z.array(roleSchema) })
+export const userSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  phone: phoneSchema,
+  avatar: z.string().nullable(),
+  roles: z.array(roleSchema),
+})
 export type User = z.infer<typeof userSchema>
 
 export const idSchema = z.string().regex(/^\d{1,18}$/)
@@ -136,7 +142,7 @@ export const productInputSchema = z.object({
     .string()
     .trim()
     .refine((value) => value === '' || (/^\d{1,2}$/.test(value) && Number(value) <= 90), 'Скидка от 0 до 90 процентов'),
-  // Пусто — без остатка (услуги).
+  // Пусто — остаток не считается.
   stock: z
     .string()
     .trim()

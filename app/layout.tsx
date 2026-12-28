@@ -12,7 +12,7 @@ const inter = Inter({ subsets: ['latin', 'cyrillic', 'cyrillic-ext'], variable: 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
   title: { default: 'Bozor.tj — маркетплейс Таджикистана', template: '%s — Bozor.tj' },
-  description: 'Товары и услуги от магазинов Таджикистана: продукты, одежда, техника, еда, цветы и другое.',
+  description: 'Товары от магазинов Таджикистана: продукты, одежда, техника, еда, спорт и товары для дома.',
   icons: { icon: '/favicon.png' },
 }
 

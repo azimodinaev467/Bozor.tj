@@ -93,7 +93,7 @@ export function ProductForm({ product, close }: { product: SellerProduct | null;
       </label>
       <Field label="Цена без скидки, смн" inputMode="decimal" error={errors.price?.message} {...register('price')} />
       <Field label="Скидка, % (необязательно)" inputMode="numeric" error={errors.discount?.message} {...register('discount')} />
-      <Field label="Остаток, шт. (для услуг оставьте пустым)" inputMode="numeric" error={errors.stock?.message} {...register('stock')} />
+      <Field label="Остаток, шт. (необязательно)" inputMode="numeric" error={errors.stock?.message} {...register('stock')} />
       <UploadProgress percent={save.percent} />
       <FormError error={save.error} retry={() => save.variables && save.mutate(save.variables, { onSuccess: close })} />
       {(photoError || Object.keys(errors).length > 0) && (
@@ -102,7 +102,7 @@ export function ProductForm({ product, close }: { product: SellerProduct | null;
         </p>
       )}
       <div className="flex flex-wrap gap-2">
-        <BusyButton className={primary} busy={save.isPending || formState.isSubmitting}>
+        <BusyButton className={`${primary} flex-1 sm:flex-none`} busy={save.isPending || formState.isSubmitting}>
           {product ? 'Сохранить' : 'Опубликовать'}
         </BusyButton>
         <button type="button" className={secondary} onClick={close}>

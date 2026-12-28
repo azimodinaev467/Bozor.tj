@@ -9,6 +9,16 @@ import { secondary, surface } from '@/lib/styles'
 import { NoSubscription } from './no-subscription'
 import { ShopDetails } from './shop-details'
 
+// У каждого раздела свой адрес: «Назад» на телефоне и обновление страницы не выкидывают из него.
+export const sellerPaths: Record<string, string> = {
+  Обзор: '/seller',
+  Товары: '/seller/products',
+  Заказы: '/seller/orders',
+  Чаты: '/seller/chats',
+  Статистика: '/seller/stats',
+  Подписка: '/seller/subscription',
+}
+
 // Разделы, которых ещё нет: в меню помечены «Скоро».
 export const soonSections: Record<string, string> = {
   Заказы: 'Здесь будут заказы покупателей: новые, в доставке и выполненные.',

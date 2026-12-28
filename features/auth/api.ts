@@ -2,6 +2,8 @@
 
 import { apiErrorSchema, userSchema, type User } from '@bozor/shared'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useState } from 'react'
+import { shrinkPhoto } from '@/lib/image'
 import { meKey } from '@/lib/query-keys'
 
 export class ApiRequestError extends Error {
@@ -87,6 +89,22 @@ export const meQuery = {
 }
 
 export const useMe = () => useQuery(meQuery)
+
+export function useSetAvatar() {
+  const client = useQueryClient()
+  const [percent, setPercent] = useState<number | null>(null)
+  const save = useMutation({
+    mutationFn: async (file: File) => {
+      const body = new FormData()
+      body.set('avatar', await shrinkPhoto(file))
+      setPercent(0)
+      return userSchema.parse(await api('/me/avatar', body, 'PUT', setPercent))
+    },
+    onSuccess: (user) => client.setQueryData(meKey, user),
+    onSettled: () => setPercent(null),
+  })
+  return { ...save, percent }
+}
 
 export function useLogout() {
   const client = useQueryClient()

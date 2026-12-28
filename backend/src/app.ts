@@ -28,6 +28,8 @@ import { catalogRoutes, sellerProductRoutes } from './modules/products/products.
 import { createProductsService } from './modules/products/products.service'
 import { createImageStorage, uploadRoutes } from './modules/uploads/images'
 import { createSavedRepository } from './modules/saved/saved.repository'
+import { avatarRoutes } from './modules/profile/profile.routes'
+import { createProfileService } from './modules/profile/profile.service'
 import { cartRoutes, favoriteRoutes } from './modules/saved/saved.routes'
 
 export interface AppDeps {
@@ -103,6 +105,7 @@ export function createApp(deps: AppDeps) {
   const saved = createSavedRepository(pool)
   app.use('/api/v1/cart', cartRoutes(saved))
   app.use('/api/v1/me/favorites', favoriteRoutes(saved))
+  app.use('/api/v1/me/avatar', auth, avatarRoutes(createProfileService({ repository, images, limiter })))
 
   app.use('/api/v1/categories', categoryRoutes(pool))
   app.use('/api/v1', catalogRoutes(products))

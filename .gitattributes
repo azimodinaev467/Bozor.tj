@@ -144,3 +144,6 @@
 *.stl                filter=lfs diff=lfs merge=lfs -text
 *.nc                 filter=lfs diff=lfs merge=lfs -text
 *.mat                filter=lfs diff=lfs merge=lfs -text
+
+# Все картинки сайта лежат прямо в git (см. AGENTS.md): без этого на сервер попадает текстовая ссылка LFS.
+public/** -filter -diff -merge -text

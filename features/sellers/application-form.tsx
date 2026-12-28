@@ -5,6 +5,7 @@ import { zodResolver } from '@hookform/resolvers/zod'
 import Link from 'next/link'
 import { useState, type InputHTMLAttributes, type Ref } from 'react'
 import { useForm, useWatch } from 'react-hook-form'
+import { shrinkPhoto } from '@/lib/image'
 import { field, primary, surface } from '@/lib/styles'
 import { Field, FormError } from '@/features/auth/auth-card'
 import { LoadError, Loading } from '@/components/query-state'
@@ -76,8 +77,17 @@ export function ApplicationForm({ previous, phone }: { previous: Application | n
         {errors.description && <span className="font-normal text-danger">{errors.description.message}</span>}
       </label>
       <label className="grid gap-1 text-sm font-semibold">
-        Логотип (необязательно, до 5 МБ)
-        <input type="file" accept="image/jpeg,image/png,image/webp" onChange={(e) => setLogo(e.target.files?.[0])} />
+        Логотип (необязательно)
+        <input
+          type="file"
+          accept="image/jpeg,image/png,image/webp"
+          onChange={(e) => {
+            const file = e.target.files?.[0]
+            setLogo(file)
+            // Пока фото уменьшается, человек мог выбрать другое: тогда результат не нужен.
+            if (file) void shrinkPhoto(file).then((small) => setLogo((current) => (current === file ? small : current)))
+          }}
+        />
         {tooBig && <span className="font-normal text-danger">Файл больше 5 МБ</span>}
       </label>
       <fieldset className="grid gap-2">

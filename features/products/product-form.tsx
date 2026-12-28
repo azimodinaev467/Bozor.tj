@@ -2,12 +2,13 @@
 
 import { LOGO_MAX_BYTES, PHOTOS_MAX, productInputSchema, type SellerProduct } from '@bozor/shared'
 import { zodResolver } from '@hookform/resolvers/zod'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { BusyButton, UploadProgress } from '@/components/busy'
 import { LoadError, Loading } from '@/components/query-state'
 import { Field, FormError } from '@/features/auth/auth-card'
 import { useCategories } from '@/features/sellers/api'
+import { shrinkPhoto } from '@/lib/image'
 import { field, primary, secondary, surface } from '@/lib/styles'
 import { useSaveProduct } from './api'
 
@@ -16,6 +17,7 @@ export function ProductForm({ product, close }: { product: SellerProduct | null;
   const save = useSaveProduct()
   const [photos, setPhotos] = useState<File[]>([])
   const [photoError, setPhotoError] = useState('')
+  const photoField = useRef<HTMLLabelElement>(null)
   const { register, handleSubmit, formState } = useForm({
     resolver: zodResolver(productInputSchema),
     defaultValues: {
@@ -31,27 +33,44 @@ export function ProductForm({ product, close }: { product: SellerProduct | null;
   if (categories.isPending) return <Loading />
   if (categories.isError) return <LoadError error={categories.error} retry={() => categories.refetch()} />
 
-  const checkPhotos = () => {
+  const countProblem = () => {
     if (!product && !photos.length) return 'Добавьте хотя бы одно фото'
     if (photos.length > PHOTOS_MAX) return `Не больше ${PHOTOS_MAX} фото`
-    if (photos.some((photo) => photo.size > LOGO_MAX_BYTES)) return 'Каждый файл не больше 5 МБ'
     return ''
   }
+  // Кнопка внизу формы, а поле фото наверху: без прокрутки ошибку можно не заметить.
+  const showPhotoProblem = (problem: string) => {
+    setPhotoError(problem)
+    photoField.current?.scrollIntoView({ block: 'center' })
+  }
+
+  const publish = handleSubmit(
+    async (data) => {
+      const problem = countProblem()
+      if (problem) return showPhotoProblem(problem)
+      const ready: File[] = []
+      for (const photo of photos) ready.push(await shrinkPhoto(photo))
+      if (ready.some((photo) => photo.size > LOGO_MAX_BYTES)) return showPhotoProblem('Не удалось уменьшить фото. Выберите другое.')
+      setPhotoError('')
+      save.mutate({ id: product?.id, data, photos: ready }, { onSuccess: close })
+    },
+    () => setPhotoError(countProblem()),
+  )
 
   return (
-    <form
-      noValidate
-      className={`${surface} grid gap-4 p-5`}
-      onSubmit={handleSubmit((data) => {
-        const problem = checkPhotos()
-        setPhotoError(problem)
-        if (!problem) save.mutate({ id: product?.id, data, photos }, { onSuccess: close })
-      })}
-    >
+    <form noValidate className={`${surface} grid gap-4 p-5`} onSubmit={publish}>
       <h2 className="text-xl font-bold">{product ? 'Изменить товар' : 'Новое объявление'}</h2>
-      <label className="grid gap-1 text-sm font-semibold">
-        Фото (до {PHOTOS_MAX}, по 5 МБ){product && ' — новые заменят прежние'}
-        <input type="file" multiple accept="image/jpeg,image/png,image/webp" onChange={(e) => setPhotos([...(e.target.files ?? [])])} />
+      <label ref={photoField} className="grid gap-1 text-sm font-semibold">
+        Фото (до {PHOTOS_MAX}){product && ' — новые заменят прежние'}
+        <input
+          type="file"
+          multiple
+          accept="image/jpeg,image/png,image/webp"
+          onChange={(e) => {
+            setPhotos([...(e.target.files ?? [])])
+            setPhotoError('')
+          }}
+        />
         {photoError && <span className="font-normal text-danger">{photoError}</span>}
       </label>
       <Field label="Название" error={errors.title?.message} {...register('title')} />
@@ -77,8 +96,13 @@ export function ProductForm({ product, close }: { product: SellerProduct | null;
       <Field label="Остаток, шт. (для услуг оставьте пустым)" inputMode="numeric" error={errors.stock?.message} {...register('stock')} />
       <UploadProgress percent={save.percent} />
       <FormError error={save.error} retry={() => save.variables && save.mutate(save.variables, { onSuccess: close })} />
+      {(photoError || Object.keys(errors).length > 0) && (
+        <p role="alert" className="text-sm text-danger">
+          {Object.keys(errors).length > 0 ? 'Проверьте поля, отмеченные красным текстом.' : photoError}
+        </p>
+      )}
       <div className="flex flex-wrap gap-2">
-        <BusyButton className={primary} busy={save.isPending}>
+        <BusyButton className={primary} busy={save.isPending || formState.isSubmitting}>
           {product ? 'Сохранить' : 'Опубликовать'}
         </BusyButton>
         <button type="button" className={secondary} onClick={close}>

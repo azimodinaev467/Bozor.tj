@@ -147,6 +147,7 @@ describe('объявление', () => {
     const refused = await publish(seller)
     expect(refused.status).toBe(403)
     expect(refused.body.error.code).toBe('NO_SUBSCRIPTION')
+    expect(refused.body.error.message).toContain('Подписку включает администратор')
     expect((await get('/seller/products', seller)).body.data.items).toHaveLength(1)
     await subscribe(shopId)
     expect(await titles()).toHaveLength(1)

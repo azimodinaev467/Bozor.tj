@@ -6,12 +6,13 @@ import { BusyButton } from '@/components/busy'
 import { Icon } from '@/components/icon'
 import { Empty, LoadError, Loading } from '@/components/query-state'
 import { FormError } from '@/features/auth/auth-card'
+import { NoSubscription, type Recheck } from '@/features/sellers/no-subscription'
 import { money } from '@/lib/format'
 import { primary, secondary, surface } from '@/lib/styles'
 import { useDeleteProduct, useMyProducts } from './api'
 import { ProductForm } from './product-form'
 
-export function SellerProducts({ subscribed }: { subscribed: boolean }) {
+export function SellerProducts({ subscribed, recheck }: { subscribed: boolean; recheck: Recheck }) {
   const list = useMyProducts()
   const remove = useDeleteProduct()
   // undefined — форма закрыта, null — новое объявление.
@@ -28,9 +29,7 @@ export function SellerProducts({ subscribed }: { subscribed: boolean }) {
           Добавить товар
         </button>
       ) : (
-        <p role="status" className={`${surface} p-5 text-danger`}>
-          Подписка не активна: объявления скрыты от покупателей, новые добавить нельзя.
-        </p>
+        <NoSubscription hidden={products.length > 0} recheck={recheck} />
       )}
       <FormError error={remove.error} retry={() => remove.variables && remove.mutate(remove.variables)} />
       {!products.length && <Empty>Пока нет товаров</Empty>}

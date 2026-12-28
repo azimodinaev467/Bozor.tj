@@ -3,33 +3,72 @@
 import type { SellerShop } from '@bozor/shared'
 import type { UseQueryResult } from '@tanstack/react-query'
 import Link from 'next/link'
-import { Empty, LoadError, Loading } from '@/components/query-state'
+import { LoadError, Loading } from '@/components/query-state'
 import { SellerProducts } from '@/features/products/seller-products'
-import { surface } from '@/lib/styles'
+import { secondary, surface } from '@/lib/styles'
+import { NoSubscription } from './no-subscription'
 import { ShopDetails } from './shop-details'
 
-export function SellerHome({ shop, section }: { shop: UseQueryResult<SellerShop>; section: string }) {
+// Разделы, которых ещё нет: в меню помечены «Скоро».
+export const soonSections: Record<string, string> = {
+  Заказы: 'Здесь будут заказы покупателей: новые, в доставке и выполненные.',
+  Чаты: 'Здесь будет переписка с покупателями по оплаченным заказам.',
+  Статистика: 'Здесь будут продажи и выручка магазина.',
+}
+
+export function SellerHome({
+  shop,
+  section,
+  open,
+}: {
+  shop: UseQueryResult<SellerShop>
+  section: string
+  open: (section: string) => void
+}) {
+  if (section in soonSections)
+    return (
+      <div className={`${surface} grid gap-1 p-5`}>
+        <p className="text-lg font-bold">Скоро</p>
+        <p className="text-sm text-muted">{soonSections[section]}</p>
+      </div>
+    )
   if (shop.isPending) return <Loading />
   if (shop.isError) return <LoadError error={shop.error} retry={() => shop.refetch()} />
   const until = shop.data.subscriptionUntil
-  if (section === 'Товары') return <SellerProducts subscribed={until !== null} />
-  if (section === 'Обзор' || section === 'Подписка')
+  const recheck = { run: () => void shop.refetch(), busy: shop.isFetching }
+  if (section === 'Товары') return <SellerProducts subscribed={until !== null} recheck={recheck} />
+
+  const subscription = until ? (
+    <div className={`${surface} grid gap-2 p-5`}>
+      <p className="font-bold">Подписка активна до {new Date(until).toLocaleDateString('ru-RU')}</p>
+      <p className="text-sm text-muted">Ваши объявления видны покупателям.</p>
+    </div>
+  ) : (
+    <NoSubscription recheck={recheck} />
+  )
+
+  if (section === 'Подписка')
     return (
       <div className="grid gap-4">
-        <p className={`${surface} p-5 ${until ? 'text-brand' : 'text-danger'}`}>
-          {until
-            ? `Подписка активна до ${new Date(until).toLocaleDateString('ru-RU')}`
-            : 'Подписка не активна. Пока нет оплаты, её включает администратор.'}
+        {subscription}
+        <p className={`${surface} p-5 text-sm text-muted`}>
+          Оплата подписки на сайте — скоро. Пока её включает и продлевает администратор.
         </p>
-        {section === 'Обзор' && (
-          <div className={`${surface} grid gap-4 p-5`}>
-            <ShopDetails shop={shop.data} />
-            <Link href={`/shop/${shop.data.slug}`} className="text-sm font-semibold text-brand underline">
-              Страница магазина для покупателей
-            </Link>
-          </div>
-        )}
       </div>
     )
-  return <Empty>Этот раздел появится на следующих этапах.</Empty>
+
+  return (
+    <div className="grid gap-4">
+      {subscription}
+      <button type="button" className={`${secondary} justify-self-start`} onClick={() => open('Товары')}>
+        Мои товары
+      </button>
+      <div className={`${surface} grid gap-4 p-5`}>
+        <ShopDetails shop={shop.data} />
+        <Link href={`/shop/${shop.data.slug}`} className="text-sm font-semibold text-brand underline">
+          Страница магазина для покупателей
+        </Link>
+      </div>
+    </div>
+  )
 }

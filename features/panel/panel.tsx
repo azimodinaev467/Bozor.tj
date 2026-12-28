@@ -1,6 +1,7 @@
 'use client'
 
 import Link from 'next/link'
+import { useState } from 'react'
 import { Icon } from '@/components/icon'
 import { Logo } from '@/components/logo'
 import { secondary, wrap, surface } from '@/lib/styles'
@@ -12,7 +13,7 @@ import { useLogout } from '@/features/auth/api'
 import { PanelBody } from '@/features/panel/panel-body'
 import { AdminApplications } from '@/features/sellers/admin-applications'
 import { useShop } from '@/features/sellers/api'
-import { SellerHome } from '@/features/sellers/seller-home'
+import { SellerHome, soonSections } from '@/features/sellers/seller-home'
 import { BusyButton } from '@/components/busy'
 
 export function Panel({ admin }: { admin: boolean }) {
@@ -21,11 +22,17 @@ export function Panel({ admin }: { admin: boolean }) {
   const logout = useLogout()
   const shop = useShop(!admin)
   const shopName = shop.data?.name ?? ''
+  // Повторное нажатие на раздел открывает его заново: например, закрывает форму товара.
+  const [visit, setVisit] = useState(0)
+  const openSection = (label: string) => {
+    setVisit(visit + 1)
+    panelGo(label)
+  }
   return (
     <div className="min-h-screen bg-canvas text-ink">
       <header className="bg-header text-header-ink">
         <div className={`${wrap} flex min-h-16 items-center justify-between gap-3 py-2`}>
-          <Logo onClick={() => panelGo('Обзор')} />
+          <Logo onClick={() => openSection('Обзор')} />
           <div className="flex items-center gap-2">
             <span className="hidden text-sm font-semibold sm:inline">{admin ? 'Администратор' : `Продавец · ${shopName}`}</span>
             <Link
@@ -55,11 +62,12 @@ export function Panel({ admin }: { admin: boolean }) {
               <button
                 key={label}
                 aria-current={section === label ? 'page' : undefined}
-                onClick={() => panelGo(label)}
+                onClick={() => openSection(label)}
                 className={`flex min-h-11 cursor-pointer items-center gap-3 rounded-2xl px-3 text-left text-sm font-semibold ${section === label ? 'bg-brand text-white' : 'hover:bg-soft'}`}
               >
                 <Icon name={icon} size={19} />
                 {label}
+                {!admin && label in soonSections && <span className="ml-auto text-xs font-normal opacity-70">Скоро</span>}
               </button>
             ))}
           </nav>
@@ -70,7 +78,7 @@ export function Panel({ admin }: { admin: boolean }) {
             <h1 className="mt-1 text-3xl font-extrabold tracking-tight sm:text-4xl">{section}</h1>
           </div>
           {!admin ? (
-            <SellerHome shop={shop} section={section} />
+            <SellerHome key={visit} shop={shop} section={section} open={openSection} />
           ) : section === 'Заявки' ? (
             <AdminApplications />
           ) : section === 'Подписки' ? (

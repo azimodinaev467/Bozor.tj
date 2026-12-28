@@ -54,7 +54,8 @@ export function createProductsService(deps: {
       await check(userId, input)
       const shop = await repository.shopForPublishing(userId)
       if (!shop) throw new ForbiddenError()
-      if (!shop.subscribed) throw new AppError(403, 'NO_SUBSCRIPTION', 'Нужна активная подписка')
+      if (!shop.subscribed)
+        throw new AppError(403, 'NO_SUBSCRIPTION', 'Нет активной подписки: добавить товар нельзя. Подписку включает администратор.')
       if (!files.length) throw new AppError(422, 'VALIDATION', 'Добавьте хотя бы одно фото')
       return withPhotos(files, (photos) => repository.create(shop.id, toData(input), photos))
     },

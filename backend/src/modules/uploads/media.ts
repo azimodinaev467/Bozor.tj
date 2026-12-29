@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { mkdir, open, readFile, rename, rm } from 'node:fs/promises'
+import { mkdir, open, readFile, rename, rm, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { LOGO_MAX_BYTES, PHOTOS_MAX, VIDEO_MAX_BYTES, type Media } from '@bozor/shared'
 import type { Request, RequestHandler } from 'express'
@@ -11,6 +11,10 @@ import { isPlayableVideo } from './video'
 export interface SavedMedia {
   file: string
   kind: Media['kind']
+}
+
+export interface StoredMedia extends SavedMedia {
+  size: number
 }
 
 export const mediaUrl = (file: string) => `/api/v1/media/${file}`
@@ -100,14 +104,17 @@ export function createMediaStorage(uploadDir: string) {
     receive,
     remove,
     count: (req: Request) => uploaded(req).photos.length + uploaded(req).video.length,
-    async save(req: Request): Promise<SavedMedia[]> {
+    bytes: (req: Request) => [...uploaded(req).photos, ...uploaded(req).video].reduce((sum, file) => sum + file.size, 0),
+    async save(req: Request): Promise<StoredMedia[]> {
       const { photos, video } = uploaded(req)
-      const saved: SavedMedia[] = []
+      const saved: StoredMedia[] = []
+      const sizeOf = async (file: string) => (await stat(join(directory, file))).size
       try {
         for (const photo of photos) {
           if (photo.size > LOGO_MAX_BYTES) throw new AppError(413, 'TOO_LARGE', 'Фото слишком большое. Выберите другое.')
           // Картинка проверяется по содержимому и перекодируется без EXIF.
-          saved.push({ file: await images.save(await readFile(photo.path), 1600), kind: 'photo' })
+          const file = await images.save(await readFile(photo.path), 1600)
+          saved.push({ file, kind: 'photo', size: await sizeOf(file) })
         }
         for (const clip of video) {
           const type = videoType(await firstBytes(clip.path))
@@ -115,7 +122,7 @@ export function createMediaStorage(uploadDir: string) {
           const file = `${randomUUID()}.${type}`
           await mkdir(directory, { recursive: true })
           await rename(clip.path, join(directory, file))
-          saved.push({ file, kind: 'video' })
+          saved.push({ file, kind: 'video', size: clip.size })
         }
       } catch (error) {
         await remove(saved)

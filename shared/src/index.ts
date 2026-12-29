@@ -160,6 +160,7 @@ export const notificationSchema = z.object({
     'support.reply',
     'order.cancelled',
     'order.refunded',
+    'admin.alert',
   ]),
   payload: z.object({
     shopName: z.string(),
@@ -640,6 +641,8 @@ export function notificationMessage(type: Notification['type'], payload: Notific
       return { text: 'Поддержка ответила на ваше обращение.', url: chat }
     case 'order.cancelled':
       return { text: `Заказ №${orderId} отменён.${because}`, url: '/seller/orders' }
+    case 'admin.alert':
+      return { text: reason ?? 'Проверьте сайт.', url: '/admin' }
     case 'order.refunded':
       return { text: `Заказ №${orderId} отменён, деньги возвращаются.${because}`, url: order }
   }

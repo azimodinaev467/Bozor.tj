@@ -26,6 +26,8 @@ const envSchema = z
     // Потолок SMS с кодами в сутки на весь сайт: защита баланса OsonSMS.
     SMS_DAILY_LIMIT: optional.transform((value) => Number(value ?? 1000)).pipe(z.number().int().positive()),
     UPLOAD_DIR: optional.transform((value) => value ?? 'uploads'),
+    // Когда свободного места меньше, фото и видео не принимаются.
+    UPLOAD_MIN_FREE_MB: optional.transform((value) => Number(value ?? 2048)).pipe(z.number().int().nonnegative()),
   })
   .superRefine((env, ctx) => {
     if (env.TEST_PAYMENTS && env.NODE_ENV === 'production') {

@@ -15,7 +15,7 @@ import { withTransaction } from '../../db/pool'
 import { AppError, ForbiddenError, NotFoundError } from '../../errors/app-error'
 import type { RateLimiter } from '../../http/rate-limit'
 import type { UserRecord } from '../auth/auth.repository'
-import { attachmentsSql, toMedia, type MediaStorage, type SavedMedia } from '../uploads/media'
+import { attachmentsSql, toMedia, type MediaStorage, type SavedMedia, type StoredMedia } from '../uploads/media'
 import type { Notifier } from './realtime'
 
 const PAGE = 20
@@ -160,7 +160,7 @@ export function createChatService(deps: { pool: pg.Pool; media: MediaStorage; li
   }
 
   // false — это сообщение уже записано предыдущей попыткой.
-  async function write(client: pg.ClientBase, row: Row, senderId: string, role: Role, input: MessageInput, files: SavedMedia[]) {
+  async function write(client: pg.ClientBase, row: Row, senderId: string, role: Role, input: MessageInput, files: StoredMedia[]) {
     // Сообщения одного чата пишутся по очереди: так «первое непрочитанное» определяется верно.
     await client.query('SELECT 1 FROM conversations WHERE id = $1 FOR NO KEY UPDATE', [row.id])
     const inserted = await client.query<{ id: string }>(
@@ -171,7 +171,13 @@ export function createChatService(deps: { pool: pg.Pool; media: MediaStorage; li
     const messageId = inserted.rows[0]?.id
     if (!messageId) return false
     for (const file of files)
-      await client.query('INSERT INTO attachments (message_id, file, kind) VALUES ($1, $2, $3)', [messageId, file.file, file.kind])
+      await client.query('INSERT INTO attachments (message_id, file, kind, size, uploaded_by) VALUES ($1, $2, $3, $4, $5)', [
+        messageId,
+        file.file,
+        file.kind,
+        file.size,
+        senderId,
+      ])
     // Ответ поддержки берёт обращение в работу, новое сообщение в закрытое открывает его снова.
     await client.query(
       `UPDATE conversations SET updated_at = now(), status = CASE

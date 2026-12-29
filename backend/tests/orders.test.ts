@@ -1,7 +1,7 @@
 import { once } from 'node:events'
 import type { AddressInfo } from 'node:net'
 import { randomUUID } from 'node:crypto'
-import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, rm, utimes, writeFile } from 'node:fs/promises'
 import { request as httpRequest, type IncomingMessage } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -36,6 +36,8 @@ import sharp from 'sharp'
 import request from 'supertest'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createApp, createOrderServices, type AppDeps } from '../src/app'
+import { createAlerts } from '../src/modules/alerts/alerts'
+import { createUploadCleanup } from '../src/modules/uploads/cleanup'
 import { createPool } from '../src/db/pool'
 import { createRedis } from '../src/db/redis'
 import { createSessions } from '../src/modules/auth/sessions'
@@ -1489,5 +1491,114 @@ describe('удержание товара без оплаты', () => {
     await from(buyer, '203.0.113.11', 1).expect(429)
     await past(buyer, 'paid', 1, '40 days')
     await from(buyer, '203.0.113.11', 1).expect(201)
+  })
+})
+
+describe('диск и файлы', () => {
+  const ticket = (who: Person, files: Parameters<typeof send>[3] = [], via = app) => {
+    const sent = request(via)
+      .post('/api/v1/conversations/support')
+      .set('Origin', ORIGIN)
+      .set('Cookie', who.cookie)
+      .field('data', JSON.stringify({ topic: 'other', orderId: null, body: 'Помогите', key: randomUUID() }))
+    for (const [field, body, name] of files) sent.attach(field, body, name)
+    return sent
+  }
+  // Крупнее, чем обычная текстовая форма: такой запрос проверяется на место и суточные лимиты.
+  const bigVideo = Buffer.concat([start, box('mdat', Buffer.alloc(200_000, 1)), movie('vide')])
+
+  it('на заполненном диске файлы не принимаются, текст проходит, админ получает предупреждение', async () => {
+    const admin = await signIn('admin')
+    const full = createApp({ ...deps, freeBytes: async () => 100 * 1024 * 1024, uploadMinFreeMb: 2048 })
+    const refused = await ticket(buyer, [['video', bigVideo, 'v.mp4']], full)
+    expect(refused.status).toBe(507)
+    expect(refused.body.error.code).toBe('DISK_FULL')
+    await ticket(buyer, [], full).expect(201)
+    await ticket(buyer, [['video', bigVideo, 'v.mp4']], full).expect(507)
+    const told = await pool.query("SELECT user_id FROM notifications WHERE type = 'admin.alert'")
+    expect(told.rows).toEqual([{ user_id: admin.id }])
+  })
+
+  it('доказательства по жалобе принимаются, пока есть хотя бы четверть запаса', async () => {
+    const order = await paidOrder(food)
+    await confirm(food, order.id)
+    await post('/seller/orders/scan', food.owner, { token: await qrOf(order.id) }).expect(200)
+    const itemId = (await orderOf(order.id)).items[0]?.id ?? ''
+    const low = createApp({ ...deps, freeBytes: async () => 900 * 1024 * 1024, uploadMinFreeMb: 2048 })
+    await ticket(buyer, [['video', bigVideo, 'v.mp4']], low).expect(507)
+    const complaint = request(low)
+      .post(`/api/v1/orders/${order.id}/complaint`)
+      .set('Origin', ORIGIN)
+      .set('Cookie', buyer.cookie)
+      .field('data', JSON.stringify({ itemId, reason: 'Товар пришёл испорченным' }))
+      .attach('video', bigVideo, 'v.mp4')
+    expect((await complaint).status).toBe(204)
+  })
+
+  it('у каждого свой предел вложений за сутки и по объёму', async () => {
+    const photo = await jpeg()
+    await ticket(buyer, [['photos', photo, 'a.jpg']]).expect(201)
+    const saved = await pool.query('SELECT uploaded_by, size FROM attachments')
+    expect(saved.rows[0]?.uploaded_by).toBe(buyer.id)
+    expect(Number(saved.rows[0]?.size)).toBeGreaterThan(0)
+
+    await pool.query(
+      `INSERT INTO attachments (message_id, file, kind, uploaded_by)
+       SELECT (SELECT max(id) FROM messages), gen_random_uuid() || '.webp', 'photo', $1 FROM generate_series(1, 49)`,
+      [buyer.id],
+    )
+    const before = await stored('media')
+    const refused = await ticket(buyer, [['photos', photo, 'a.jpg']]).expect(429)
+    expect(refused.body.error.code).toBe('FILE_LIMIT')
+    expect(await stored('media')).toBe(before)
+    await ticket(buyer).expect(201)
+    await ticket(other, [['photos', photo, 'a.jpg']]).expect(201)
+
+    await pool.query("UPDATE attachments SET created_at = now() - interval '2 days', size = 30000000 WHERE uploaded_by = $1", [buyer.id])
+    await ticket(buyer, [['photos', photo, 'a.jpg']]).expect(429)
+  })
+
+  it('брошенные файлы уходят в корзину и удаляются, вложения и свежие файлы остаются', async () => {
+    await ticket(buyer, [['photos', await jpeg(), 'a.jpg']]).expect(201)
+    const kept = (await pool.query<{ file: string }>('SELECT file FROM attachments')).rows[0]?.file ?? ''
+    const [orphan, fresh] = [`${randomUUID()}.webp`, `${randomUUID()}.mp4`]
+    const age = (path: string, hours: number) => {
+      const then = new Date(Date.now() - hours * 3_600_000)
+      return utimes(join(uploadDir, path), then, then)
+    }
+    for (const file of [orphan, fresh]) await writeFile(join(uploadDir, 'media', file), 'x')
+    await writeFile(join(uploadDir, 'media', 'readme.txt'), 'не наш файл')
+    for (const file of [kept, orphan, 'readme.txt']) await age(join('media', file), 72)
+
+    const alerts = createAlerts({ pool, redis, logger: deps.logger })
+    const cleanup = createUploadCleanup({ pool, uploadDir, alerts, logger: deps.logger })
+    await cleanup()
+    const left = await readdir(join(uploadDir, 'media'))
+    expect(left).toContain(kept)
+    expect(left).toContain(fresh)
+    expect(left).toContain('readme.txt')
+    expect(left).not.toContain(orphan)
+    expect(await readdir(join(uploadDir, 'trash', 'media'))).toContain(orphan)
+
+    await age(join('trash', 'media', orphan), 8 * 24)
+    await cleanup()
+    expect(await readdir(join(uploadDir, 'trash', 'media'))).not.toContain(orphan)
+    expect(await readdir(join(uploadDir, 'media'))).toContain(kept)
+  })
+
+  it('если без записей оказалась большая часть файлов, уборка ничего не трогает', async () => {
+    await signIn('admin')
+    const old = new Date(Date.now() - 72 * 3_600_000)
+    await mkdir(join(uploadDir, 'media'), { recursive: true })
+    for (let i = 0; i < 100; i++) {
+      const file = join(uploadDir, 'media', `${randomUUID()}.webp`)
+      await writeFile(file, 'x')
+      await utimes(file, old, old)
+    }
+    const before = await stored('media')
+    const alerts = createAlerts({ pool, redis, logger: deps.logger })
+    await createUploadCleanup({ pool, uploadDir, alerts, logger: deps.logger })()
+    expect(await stored('media')).toBe(before)
+    expect((await pool.query("SELECT 1 FROM notifications WHERE type = 'admin.alert'")).rowCount).toBe(1)
   })
 })

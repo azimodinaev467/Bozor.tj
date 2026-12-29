@@ -3,6 +3,8 @@ import { pino } from 'pino'
 import { createApp, createOrderServices } from './app'
 import { every } from './jobs'
 import { loadEnv } from './config/env'
+import { createAlerts } from './modules/alerts/alerts'
+import { createUploadCleanup } from './modules/uploads/cleanup'
 import { createPool } from './db/pool'
 import { createRedis } from './db/redis'
 import { createRealtime } from './modules/chat/realtime'
@@ -41,6 +43,7 @@ const deps = {
   smsDailyLimit: env.SMS_DAILY_LIMIT,
   testPayments: env.TEST_PAYMENTS,
   uploadDir: resolve(env.UPLOAD_DIR),
+  uploadMinFreeMb: env.UPLOAD_MIN_FREE_MB,
   push,
 }
 const app = createApp(deps)
@@ -55,10 +58,13 @@ realtime.attach(server)
 server.requestTimeout = 15 * 60_000
 
 const { orders, dispatch } = createOrderServices(deps)
+const alerts = createAlerts({ pool, redis, logger })
+const cleanup = createUploadCleanup({ pool, uploadDir: deps.uploadDir, alerts, logger })
 const jobs = [
   every(3_000, 'уведомления', dispatch, logger),
   // Просроченные резервы и заказы.
   every(60_000, 'сроки заказов', () => orders.sweep(), logger),
+  every(60 * 60_000, 'уборка файлов', cleanup, logger),
 ]
 
 let stopping = false

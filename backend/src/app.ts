@@ -12,6 +12,7 @@ import { createRateLimiter } from './http/rate-limit'
 import { requireAuth, requireRole } from './modules/auth/auth.middleware'
 import { createAuthRepository } from './modules/auth/auth.repository'
 import { authRoutes } from './modules/auth/auth.routes'
+import { createAlerts } from './modules/alerts/alerts'
 import { createAuthService } from './modules/auth/auth.service'
 import { createDevices } from './modules/auth/devices'
 import { createLoginSteps } from './modules/auth/login-steps'
@@ -38,6 +39,8 @@ import { createComplaintsService } from './modules/orders/complaints'
 import { createReviewsService } from './modules/reviews/reviews'
 import { adminReviewRoutes, reviewRoutes } from './modules/reviews/reviews.routes'
 import { createUploadGate } from './modules/uploads/gate'
+import { receiveWithinQuota } from './modules/uploads/quota'
+import { freeBytes } from './modules/uploads/space'
 import { createMediaStorage } from './modules/uploads/media'
 import { mediaRoutes } from './modules/uploads/media.routes'
 import { createSavedRepository } from './modules/saved/saved.repository'
@@ -71,6 +74,9 @@ export interface AppDeps {
   codeSecret: string
   production: boolean
   uploadDir: string
+  // Меньше этого свободного места файлы не принимаются.
+  uploadMinFreeMb?: number
+  freeBytes?: () => Promise<number>
   trustProxy?: string
   smsDailyLimit?: number
   testPayments?: boolean
@@ -179,7 +185,12 @@ export function createApp(deps: AppDeps) {
   seller.use('/orders', sellerOrderRoutes(orders))
   seller.use('/delivery', sellerDeliveryRoutes(orders))
   seller.use('/balance', sellerBalanceRoutes(money))
-  const gate = createUploadGate(limiter)
+  const gate = createUploadGate({
+    limiter,
+    alerts: createAlerts({ pool, redis, logger }),
+    free: deps.freeBytes ?? (() => freeBytes(deps.uploadDir)),
+    minFreeBytes: (deps.uploadMinFreeMb ?? 2048) * 1024 * 1024,
+  })
   seller.use('/products', gate(), sellerProductRoutes(productsService, products))
   seller.use(sellerRoutes(sellers))
   app.use('/api/v1/seller', auth, requireRole('seller'), seller)
@@ -202,8 +213,9 @@ export function createApp(deps: AppDeps) {
   app.use('/api/v1/me/avatar', auth, gate(), avatarRoutes(createProfileService({ repository, images, limiter })))
 
   app.use('/api/v1/checkout', checkoutRoutes(orders, testPayments))
-  app.use('/api/v1/orders', orderRoutes(orders, complaints, reviews, gate, media.receive))
-  app.use('/api/v1/conversations', chatRoutes(chat, gate, media.receive))
+  const withinQuota = receiveWithinQuota(pool, media)
+  app.use('/api/v1/orders', orderRoutes(orders, complaints, reviews, gate, withinQuota, media.receive))
+  app.use('/api/v1/conversations', chatRoutes(chat, gate, withinQuota))
   app.use('/api/v1/me/push', auth, pushRoutes({ repository: subscriptions, sender: deps.push ?? null, limiter }))
 
   app.use('/api/v1/categories', categoryRoutes(pool))

@@ -44,15 +44,10 @@ export function chatRoutes(service: ChatService, gate: UploadGate, receive: Requ
   router.get('/:id/messages', async (req, res) => {
     res.json({ data: await service.messages(me(req), id(req), cursorQuery.parse(req.query).cursor) })
   })
-  router.post(
-    '/:id/messages',
-    gate((req) => service.canWrite(me(req), id(req))),
-    receive,
-    async (req, res) => {
-      await service.send(me(req), id(req), readData(req, messageInputSchema), req)
-      res.status(204).end()
-    },
-  )
+  router.post('/:id/messages', gate({ allow: (req) => service.canWrite(me(req), id(req)) }), receive, async (req, res) => {
+    await service.send(me(req), id(req), readData(req, messageInputSchema), req)
+    res.status(204).end()
+  })
   router.post('/:id/read', async (req, res) => {
     await service.read(me(req), id(req))
     res.status(204).end()

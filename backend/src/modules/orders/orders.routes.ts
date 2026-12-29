@@ -58,6 +58,7 @@ export function orderRoutes(
   reviews: ReviewsService,
   gate: UploadGate,
   receive: RequestHandler,
+  receiveEvidence: RequestHandler,
 ): Router {
   const router = Router()
   const itemId = (value: unknown) => {
@@ -65,8 +66,8 @@ export function orderRoutes(
     if (!item.success) throw new NotFoundError()
     return item.data
   }
-  const ofOrder = gate((req) => complaints.canAttach(userId(req), id(req)))
-  const ofItem = gate((req) => reviews.canAttach(userId(req), id(req), itemId(req.params.itemId)))
+  const ofOrder = gate({ allow: (req) => complaints.canAttach(userId(req), id(req)), essential: true })
+  const ofItem = gate({ allow: (req) => reviews.canAttach(userId(req), id(req), itemId(req.params.itemId)) })
   router.get('/', async (req, res) => {
     res.json({ data: await service.buyerOrders(userId(req), query.parse(req.query).cursor) })
   })
@@ -81,7 +82,7 @@ export function orderRoutes(
     await complaints.notReceived(userId(req), id(req))
     res.status(204).end()
   })
-  router.post('/:id/complaint', ofOrder, receive, async (req, res) => {
+  router.post('/:id/complaint', ofOrder, receiveEvidence, async (req, res) => {
     await complaints.problem(userId(req), id(req), readData(req, complaintInputSchema), req)
     res.status(204).end()
   })

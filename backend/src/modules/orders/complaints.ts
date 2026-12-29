@@ -4,7 +4,7 @@ import type pg from 'pg'
 import { withTransaction } from '../../db/pool'
 import { AppError, NotFoundError } from '../../errors/app-error'
 import type { RateLimiter } from '../../http/rate-limit'
-import { attachmentsSql, toMedia, type MediaStorage, type SavedMedia } from '../uploads/media'
+import { attachmentsSql, toMedia, type MediaStorage, type SavedMedia, type StoredMedia } from '../uploads/media'
 import { notify, type OrdersRepository } from './orders.repository'
 
 const PAGE = 20
@@ -26,7 +26,7 @@ export function createComplaintsService(deps: {
     userId: string,
     orderId: string,
     complaint: { kind: 'not_received' | 'problem'; itemId: string | null; reason: string },
-    files: SavedMedia[],
+    files: StoredMedia[],
   ) {
     const order = await deps.orders.ofBuyer(userId, orderId)
     if (!order) throw new NotFoundError()
@@ -49,7 +49,13 @@ export function createComplaintsService(deps: {
       const reportId = report.rows[0]?.id
       if (!reportId) throw wrongState('Жалоба по этому заказу уже отправлена')
       for (const file of files)
-        await client.query('INSERT INTO attachments (report_id, file, kind) VALUES ($1, $2, $3)', [reportId, file.file, file.kind])
+        await client.query('INSERT INTO attachments (report_id, file, kind, size, uploaded_by) VALUES ($1, $2, $3, $4, $5)', [
+          reportId,
+          file.file,
+          file.kind,
+          file.size,
+          userId,
+        ])
       await client.query(
         "INSERT INTO audit_log (actor_id, action, entity, entity_id, details) VALUES ($1, 'order.disputed', 'order', $2, $3)",
         [userId, order.id, { kind: complaint.kind }],

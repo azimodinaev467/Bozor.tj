@@ -55,7 +55,13 @@ export function createReviewsService(deps: { pool: pg.Pool; orders: OrdersReposi
           const reviewId = review.rows[0]?.id
           if (!reviewId) throw new AppError(409, 'WRONG_STATE', 'Отзыв на этот товар уже оставлен')
           for (const file of files)
-            await client.query('INSERT INTO attachments (review_id, file, kind) VALUES ($1, $2, $3)', [reviewId, file.file, file.kind])
+            await client.query('INSERT INTO attachments (review_id, file, kind, size, uploaded_by) VALUES ($1, $2, $3, $4, $5)', [
+              reviewId,
+              file.file,
+              file.kind,
+              file.size,
+              userId,
+            ])
         })
       } catch (error) {
         await media.remove(files)

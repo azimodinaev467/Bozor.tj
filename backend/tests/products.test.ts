@@ -40,6 +40,7 @@ beforeAll(async () => {
     corsOrigin: ORIGIN,
     codeSecret: 'test-secret-test-secret-test-secret',
     production: false,
+    trustProxy: '127.0.0.1, ::1',
     sms: { send: async () => ({ msgId: null }) },
   })
 })
@@ -247,6 +248,17 @@ describe('поисковики и ссылки', () => {
     expect(jpeg.headers['content-type']).toBe('image/jpeg')
     expect((await get('/uploads/og/00000000-0000-0000-0000-000000000000.jpg')).status).toBe(404)
     expect((await get('/uploads/og/..%2F..%2F.env.jpg')).status).toBe(404)
+  })
+})
+
+describe('поиск', () => {
+  const search = (address: string, path = '/products?q=a') => get(path).set('X-Forwarded-For', address)
+
+  it('не больше 60 поисков в минуту с одного адреса, другим и обычному каталогу это не мешает', async () => {
+    for (let i = 0; i < 60; i++) await search('203.0.113.9').expect(200)
+    await search('203.0.113.9').expect(429)
+    await search('203.0.113.9', '/products').expect(200)
+    await search('203.0.113.10').expect(200)
   })
 })
 

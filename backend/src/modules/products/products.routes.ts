@@ -1,4 +1,5 @@
 import { idSchema, productInputSchema, productQuerySchema } from '@bozor/shared'
+import type { RateLimiter } from '../../http/rate-limit'
 import { Router, type Request } from 'express'
 import { z } from 'zod'
 import { AppError, NotFoundError, UnauthorizedError } from '../../errors/app-error'
@@ -21,13 +22,17 @@ function readForm(req: Request) {
 }
 
 // Открыто всем.
-export function catalogRoutes(repository: ProductsRepository): Router {
+export function catalogRoutes(repository: ProductsRepository, limiter: RateLimiter): Router {
   const router = Router()
   router.get('/sitemap', async (_req, res) => {
     res.json({ data: await repository.sitemap() })
   })
   router.get('/products', async (req, res) => {
-    res.json({ data: await repository.list(productQuerySchema.parse(req.query)) })
+    const query = productQuerySchema.parse(req.query)
+    // Поиск по тексту дороже обычного списка. Запас большой: за одним адресом оператора много людей.
+    await limiter.consume(`catalog:${req.ip}`, 600, 60)
+    if (query.q) await limiter.consume(`search:${req.ip}`, 60, 60)
+    res.json({ data: await repository.list(query) })
   })
   router.get('/products/:id', async (req, res) => {
     const id = idSchema.safeParse(req.params.id)

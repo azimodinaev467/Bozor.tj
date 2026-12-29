@@ -194,7 +194,7 @@ export function createApp(deps: AppDeps) {
   app.use('/api/v1/rules', publicRulesRoutes(money))
   app.use('/api/v1/media', mediaRoutes({ pool, directory: media.directory, auth }))
   app.use('/api/v1', reviewRoutes(reviews))
-  app.use('/api/v1', catalogRoutes(products))
+  app.use('/api/v1', catalogRoutes(products, limiter))
   app.use('/api/v1/uploads', uploadRoutes(deps.uploadDir))
   app.use('/api/v1/seller-applications', auth, gate(), applicationRoutes(sellersService, sellers))
   app.use('/api/v1/me/notifications', auth, notificationRoutes(createNotificationsRepository(pool)))

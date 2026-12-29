@@ -1,7 +1,7 @@
 import { once } from 'node:events'
 import type { AddressInfo } from 'node:net'
 import { randomUUID } from 'node:crypto'
-import { mkdtemp, readdir, rm } from 'node:fs/promises'
+import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises'
 import { request as httpRequest, type IncomingMessage } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -41,6 +41,7 @@ import { createRedis } from '../src/db/redis'
 import { createSessions } from '../src/modules/auth/sessions'
 import { createRealtime } from '../src/modules/chat/realtime'
 import { videoType } from '../src/modules/uploads/media'
+import { isPlayableVideo } from '../src/modules/uploads/video'
 import type { PushSender } from '../src/modules/push/push.sender'
 import { createTestDatabase } from './helpers/database'
 
@@ -821,7 +822,18 @@ const jpeg = () =>
   sharp({ create: { width: 20, height: 20, channels: 3, background: '#cc6600' } })
     .jpeg()
     .toBuffer()
-const video = Buffer.concat([Buffer.from([0, 0, 0, 24]), Buffer.from('ftypmp42'), Buffer.alloc(200, 1)])
+// Самый маленький MP4 правильного строения: заголовок, кадры и описание с видеодорожкой.
+const box = (type: string, ...parts: Buffer[]) => {
+  const body = Buffer.concat(parts)
+  const head = Buffer.alloc(8)
+  head.writeUInt32BE(body.length + 8)
+  head.write(type, 4, 'latin1')
+  return Buffer.concat([head, body])
+}
+const movie = (handler: string) =>
+  box('moov', box('trak', box('mdia', box('hdlr', Buffer.alloc(8), Buffer.from(handler), Buffer.alloc(12)))))
+const start = box('ftyp', Buffer.from('mp42'), Buffer.alloc(8))
+const video = Buffer.concat([start, box('mdat', Buffer.alloc(200, 1)), movie('vide')])
 function send(path: string, who: Person, data: object, files: [field: 'photos' | 'video', body: Buffer, name: string][] = []) {
   const sent = request(app).post(`/api/v1${path}`).set('Origin', ORIGIN).set('Cookie', who.cookie).field('data', JSON.stringify(data))
   for (const [field, body, name] of files) sent.attach(field, body, name)
@@ -1072,6 +1084,32 @@ describe('жалобы на товар, возвраты и выплаты', () 
 })
 
 describe('тип видео', () => {
+  it('проверяется весь файл: за настоящим заголовком не спрятать страницу', async () => {
+    const folder = await mkdtemp(join(tmpdir(), 'bozor-video-'))
+    const playable = async (body: Buffer, type: 'mp4' | 'webm' = 'mp4') => {
+      const path = join(folder, 'clip')
+      await writeFile(path, body)
+      return isPlayableVideo(path, type)
+    }
+    const page = Buffer.from('<html><script>alert(1)</script></html>')
+    expect(await playable(video)).toBe(true)
+    // Телефон дописал что-то своё после готового фильма.
+    expect(await playable(Buffer.concat([video, Buffer.from('SEFT-trailer')]))).toBe(true)
+    expect(await playable(Buffer.concat([start, page]))).toBe(false)
+    expect(await playable(Buffer.concat([start, box('mdat', page)]))).toBe(false)
+    expect(await playable(Buffer.concat([start, box('mdat', page), movie('soun')]))).toBe(false)
+    expect(await playable(video.subarray(0, video.length - 10))).toBe(false)
+
+    // WebM: EBML, сегмент без размера, дорожки и кадры.
+    const ebml = Buffer.from([0x1a, 0x45, 0xdf, 0xa3, 0x84, 0x77, 0x65, 0x62, 0x6d])
+    const segment = Buffer.from([0x18, 0x53, 0x80, 0x67, 0x01, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff])
+    const tracks = Buffer.from([0x16, 0x54, 0xae, 0x6b, 0x81, 0x00])
+    const cluster = Buffer.from([0x1f, 0x43, 0xb6, 0x75, 0x81, 0x00])
+    expect(await playable(Buffer.concat([ebml, segment, tracks, cluster]), 'webm')).toBe(true)
+    expect(await playable(Buffer.concat([ebml, page]), 'webm')).toBe(false)
+    await rm(folder, { recursive: true, force: true })
+  })
+
   it('узнаётся по первым байтам', () => {
     const ftyp = (brand: string) => Buffer.concat([Buffer.from([0, 0, 0, 24]), Buffer.from(`ftyp${brand}`), Buffer.alloc(8)])
     expect(videoType(ftyp('isom'))).toBe('mp4')

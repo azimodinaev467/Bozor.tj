@@ -6,6 +6,7 @@ import type { Request, RequestHandler } from 'express'
 import multer, { MulterError } from 'multer'
 import { AppError } from '../../errors/app-error'
 import { createImageStorage } from './images'
+import { isPlayableVideo } from './video'
 
 export interface SavedMedia {
   file: string
@@ -110,7 +111,7 @@ export function createMediaStorage(uploadDir: string) {
         }
         for (const clip of video) {
           const type = videoType(await firstBytes(clip.path))
-          if (!type) throw badVideo()
+          if (!type || !(await isPlayableVideo(clip.path, type))) throw badVideo()
           const file = `${randomUUID()}.${type}`
           await mkdir(directory, { recursive: true })
           await rename(clip.path, join(directory, file))

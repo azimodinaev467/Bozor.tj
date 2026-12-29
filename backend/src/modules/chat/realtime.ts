@@ -7,6 +7,7 @@ import type pg from 'pg'
 import type { Logger } from 'pino'
 import { Server } from 'socket.io'
 import { createAuthRepository } from '../auth/auth.repository'
+import { authenticate } from '../auth/auth.middleware'
 import { createSessions, sessionId } from '../auth/sessions'
 
 export interface Notifier {
@@ -48,9 +49,14 @@ export function createRealtime(deps: { pool: pg.Pool; redis: Redis; corsOrigin: 
         try {
           const request = socket.request as IncomingMessage & { cookies?: Record<string, unknown> }
           const token = request.cookies?.[cookieName]
-          const userId = typeof token === 'string' && token ? await sessions.userId(token) : null
-          const user = userId ? await repository.findById(userId) : undefined
-          if (!user || user.blocked) return next(new Error('unauthorized'))
+          const signed = await authenticate(
+            { repository, sessions, cookieName, production: deps.production },
+            typeof token === 'string' ? token : undefined,
+            // Чат переподключается сам, это не действие человека.
+            false,
+          )
+          if (!signed) return next(new Error('unauthorized'))
+          const { user } = signed
           void socket.join([`user:${user.id}`, `session:${sessionId(token as string)}`, ...(user.roles.includes('admin') ? ['staff'] : [])])
           next()
         } catch (error) {

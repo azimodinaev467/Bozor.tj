@@ -9,11 +9,16 @@ export interface UserRecord {
   avatar: string | null
   passwordHash: string
   blocked: boolean
+  // Включён ли второй код из приложения.
+  totp: boolean
   roles: Role[]
+  // Заполняется при проверке входа, когда роль администратора не действует без второго кода.
+  secondFactor?: 'setup' | 'login'
 }
 
 const SELECT_USER = `
   SELECT u.id, u.name, u.phone, u.avatar, u.password_hash AS "passwordHash", u.blocked_at IS NOT NULL AS blocked,
+         EXISTS (SELECT 1 FROM user_totp t WHERE t.user_id = u.id) AS totp,
          COALESCE(array_agg(r.role) FILTER (WHERE r.role IS NOT NULL), '{}') AS roles
   FROM users u LEFT JOIN user_roles r ON r.user_id = u.id`
 

@@ -1,11 +1,12 @@
 'use client'
 
-import { apiErrorSchema, userSchema, type User } from '@bozor/shared'
+import { apiErrorSchema, BACKGROUND_HEADER, userSchema, type User } from '@bozor/shared'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { shrinkPhoto } from '@/lib/image'
 import { forgetDevice } from '@/features/push/device'
 import { meKey } from '@/lib/query-keys'
+import { withoutPerson } from './activity'
 
 export class ApiRequestError extends Error {
   constructor(
@@ -32,7 +33,10 @@ async function send(url: string, method: string, body?: object): Promise<Reply> 
   const isForm = body instanceof FormData
   const response = await fetch(url, {
     method,
-    headers: body && !isForm ? { 'Content-Type': 'application/json' } : undefined,
+    headers: {
+      ...(body && !isForm ? { 'Content-Type': 'application/json' } : {}),
+      ...(withoutPerson() ? { [BACKGROUND_HEADER]: '1' } : {}),
+    },
     body: isForm ? body : body ? JSON.stringify(body) : undefined,
     // Файлы на медленной сети идут долго, их не обрываем.
     signal: isForm ? undefined : AbortSignal.timeout(60_000),

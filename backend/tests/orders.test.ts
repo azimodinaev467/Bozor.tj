@@ -40,13 +40,14 @@ import { createAlerts } from '../src/modules/alerts/alerts'
 import { createUploadCleanup } from '../src/modules/uploads/cleanup'
 import { createPool } from '../src/db/pool'
 import { createRedis } from '../src/db/redis'
-import { createSessions } from '../src/modules/auth/sessions'
+import { createSessions, sessionId } from '../src/modules/auth/sessions'
 import { createMoneyService } from '../src/modules/money/money'
 import { createRealtime } from '../src/modules/chat/realtime'
 import { videoType } from '../src/modules/uploads/media'
 import { isPlayableVideo } from '../src/modules/uploads/video'
 import type { PushSender } from '../src/modules/push/push.sender'
 import { createTestDatabase } from './helpers/database'
+import { databaseIdle } from './helpers/idle'
 import { overlap } from './helpers/overlap'
 
 const ORIGIN = 'http://localhost:3000'
@@ -121,7 +122,7 @@ async function signIn(...roles: Role[]): Promise<Person> {
   )
   const id = rows[0]?.id ?? ''
   for (const role of ['buyer', ...roles]) await pool.query('INSERT INTO user_roles (user_id, role) VALUES ($1, $2)', [id, role])
-  return { id, cookie: `sid=${await createSessions(redis).create(id)}` }
+  return { id, cookie: `sid=${await createSessions(redis).create(id, roles.includes('admin') ? { mfa: false } : undefined)}` }
 }
 
 // Магазин с подпиской, доставкой за deliveryPrice и одним товаром.
@@ -148,6 +149,7 @@ async function openShop(name: string, price: number, stock: number, deliveryPric
 
 beforeEach(async () => {
   await redis.flushdb()
+  await databaseIdle(pool)
   await pool.query('TRUNCATE users, audit_log, payment_events RESTART IDENTITY CASCADE')
   await pool.query(
     "INSERT INTO subscription_plans (name, price, period_days) SELECT 'Тест', 1, 30 WHERE NOT EXISTS (SELECT 1 FROM subscription_plans)",
@@ -598,6 +600,8 @@ describe('получение по QR', () => {
     const { id } = await paidOrder(food)
     await confirm(food, id)
     await pool.query("INSERT INTO user_roles (user_id, role) VALUES ($1, 'admin')", [food.owner.id])
+    // Права администратора действуют только после нового входа.
+    food.owner.cookie = `sid=${await createSessions(redis).create(food.owner.id, { mfa: false })}`
     const refused = await post(`/admin/orders/${id}/delivered`, food.owner, { reason: 'сам' })
     expect(refused.body.error.code).toBe('OWN_SHOP')
   })
@@ -1048,6 +1052,8 @@ describe('жалобы на товар, возвраты и выплаты', () 
     const order = await received(tech)
     await complain(order, buyer, await proof()).expect(204)
     await pool.query("INSERT INTO user_roles (user_id, role) VALUES ($1, 'admin')", [tech.owner.id])
+    // Права администратора действуют только после нового входа.
+    tech.owner.cookie = `sid=${await createSessions(redis).create(tech.owner.id, { mfa: false })}`
     const id = (await complaints(tech.owner))[0]?.id ?? ''
     expect((await decide(id, tech.owner, { decision: 'reject', note: 'сам' })).body.error.code).toBe('OWN_SHOP')
   })
@@ -1423,6 +1429,12 @@ describe('мгновенные сообщения', () => {
       await vi.waitFor(() => expect(mine?.events).toEqual([{ conversationId: chat }]))
       expect(stranger?.events).toEqual([])
       expect(staff?.events).toEqual([])
+
+      // Переподключение чата не считается действием администратора.
+      const session = `session:${sessionId(admin.cookie.slice('sid='.length))}`
+      await redis.expire(session, 100)
+      await open(admin.cookie)
+      expect(await redis.ttl(session)).toBeLessThanOrEqual(100)
 
       // После выхода живой чат этой сессии отключается, остальные работают.
       await request(server).post('/api/v1/auth/logout').set('Origin', ORIGIN).set('Cookie', buyer.cookie).expect(204)

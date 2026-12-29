@@ -65,7 +65,21 @@ export const registerSchema = z
 export const loginSchema = z.object({ phone: phoneInputSchema, password: z.string().min(1, 'Введите пароль').max(128) })
 // Второй шаг входа, когда по номеру было слишком много попыток.
 export const loginCodeSchema = z.object({ code: smsCodeSchema })
-export const loginStepSchema = z.object({ step: z.literal('code') })
+export const loginStepSchema = z.object({ step: z.enum(['code', 'totp']) })
+// Шесть цифр из приложения или запасной код вида ABCDE-FGHIJ.
+export const loginTotpSchema = z.object({ code: z.string().trim().min(6, 'Введите код').max(12, 'Слишком длинный код') })
+// Журнал действий администраторов.
+export const auditEntrySchema = z.object({
+  id: z.string(),
+  action: z.string(),
+  entity: z.string(),
+  entityId: z.string().nullable(),
+  details: z.record(z.string(), z.unknown()),
+  createdAt: z.string(),
+  actor: z.string().nullable(),
+  phone: z.string().nullable(),
+})
+export type AuditEntry = z.infer<typeof auditEntrySchema>
 export const resetPasswordSchema = z
   .object({ phone: phoneInputSchema, password: passwordSchema, code: smsCodeSchema })
   .refine(withoutPhone, phoneInPassword)
@@ -76,8 +90,13 @@ export const userSchema = z.object({
   phone: phoneSchema,
   avatar: z.string().nullable(),
   roles: z.array(roleSchema),
+  // Администратору не хватает второго кода: включить его (setup) или войти с ним заново (login).
+  secondFactor: z.enum(['setup', 'login']).optional(),
 })
 export type User = z.infer<typeof userSchema>
+
+// Запрос, который сайт шлёт сам, без человека: вход администратора он не продлевает.
+export const BACKGROUND_HEADER = 'x-background'
 
 export const idSchema = z.string().regex(/^\d{1,18}$/)
 export const pageSchema = <T extends z.ZodType>(item: T) => z.object({ items: z.array(item), nextCursor: z.string().nullable() })
@@ -168,6 +187,7 @@ export const notificationSchema = z.object({
     'order.cancelled',
     'order.refunded',
     'admin.alert',
+    'admin.login',
   ]),
   payload: z.object({
     shopName: z.string(),
@@ -648,6 +668,8 @@ export function notificationMessage(type: Notification['type'], payload: Notific
       return { text: 'Поддержка ответила на ваше обращение.', url: chat }
     case 'order.cancelled':
       return { text: `Заказ №${orderId} отменён.${because}`, url: '/seller/orders' }
+    case 'admin.login':
+      return { text: `Вход администратора: ${reason}. Если это не вы, смените пароль.`, url: '/admin' }
     case 'admin.alert':
       return { text: reason ?? 'Проверьте сайт.', url: '/admin' }
     case 'order.refunded':

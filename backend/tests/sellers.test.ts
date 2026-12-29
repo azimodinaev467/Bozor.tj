@@ -13,6 +13,7 @@ import { createPool } from '../src/db/pool'
 import { createSessions } from '../src/modules/auth/sessions'
 import { createSellersRepository } from '../src/modules/sellers/sellers.repository'
 import { createTestDatabase } from './helpers/database'
+import { databaseIdle } from './helpers/idle'
 import { overlap } from './helpers/overlap'
 
 const ORIGIN = 'http://localhost:3000'
@@ -48,6 +49,7 @@ afterAll(async () => {
 })
 beforeEach(async () => {
   await redis.flushdb()
+  await databaseIdle(pool)
   await pool.query('TRUNCATE users, audit_log RESTART IDENTITY CASCADE')
 })
 
@@ -59,7 +61,7 @@ async function signIn(name: string, ...roles: Role[]) {
   ])
   const id = rows[0]?.id ?? ''
   for (const role of ['buyer', ...roles]) await pool.query('INSERT INTO user_roles (user_id, role) VALUES ($1, $2)', [id, role])
-  return { id, cookie: `sid=${await createSessions(redis).create(id)}` }
+  return { id, cookie: `sid=${await createSessions(redis).create(id, roles.includes('admin') ? { mfa: false } : undefined)}` }
 }
 
 const form = (patch: object = {}) =>
@@ -224,7 +226,9 @@ describe('решение админа', () => {
     expect((await get('/auth/me', user.cookie)).body.data.roles).toContain('seller')
     expect((await pool.query('SELECT slug FROM shops')).rows).toEqual([{ slug: 'guliston-1' }])
     expect((await pool.query('SELECT count(*)::int AS n FROM notifications')).rows[0]).toEqual({ n: 1 })
-    expect((await pool.query('SELECT action FROM audit_log')).rows).toEqual([{ action: 'application.approved' }])
+    expect((await pool.query("SELECT action FROM audit_log WHERE action <> 'admin.request'")).rows).toEqual([
+      { action: 'application.approved' },
+    ])
     expect((await submit(user.cookie)).status).toBe(409)
   })
 

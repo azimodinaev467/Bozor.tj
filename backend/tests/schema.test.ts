@@ -25,7 +25,7 @@ describe('схема базы', () => {
     const tables = await pool.query(
       "SELECT count(*)::int AS n FROM information_schema.tables WHERE table_schema = 'public' AND table_name <> 'pgmigrations'",
     )
-    expect(tables.rows[0].n).toBe(35)
+    expect(tables.rows[0].n).toBe(36)
     const categories = await pool.query('SELECT count(*)::int AS n FROM categories')
     expect(categories.rows[0].n).toBe(6)
   })

@@ -9,7 +9,9 @@ import { pinoHttp } from 'pino-http'
 import { requireSameOrigin } from './http/csrf'
 import { errorHandler, notFound } from './http/error-handler'
 import { createRateLimiter } from './http/rate-limit'
-import { requireAuth, requireRole } from './modules/auth/auth.middleware'
+import { requireAuth, requireRole, requireSecondFactor } from './modules/auth/auth.middleware'
+import { createSecondFactor } from './modules/auth/totp'
+import { auditAdmin, auditRoutes } from './modules/audit/audit'
 import { createAuthRepository } from './modules/auth/auth.repository'
 import { authRoutes } from './modules/auth/auth.routes'
 import { createAlerts } from './modules/alerts/alerts'
@@ -137,6 +139,20 @@ export function createApp(deps: AppDeps) {
     logger,
     devices: createDevices(pool),
     steps: createLoginSteps(redis),
+    totpSteps: createLoginSteps(redis, 'totp-step'),
+    secondFactor: createSecondFactor(pool, deps.codeSecret),
+    async journal(userId, action, details) {
+      await pool.query(
+        "INSERT INTO audit_log (actor_id, action, entity, entity_id, details) VALUES ($1::bigint, $2, 'user', $1::text, $3)",
+        [userId, action, details],
+      )
+    },
+    async notifyAdmins(text) {
+      await pool.query(
+        `INSERT INTO notifications (user_id, type, payload) SELECT user_id, 'admin.login', $1 FROM user_roles WHERE role = 'admin'`,
+        [{ shopName: '', reason: text }],
+      )
+    },
     sms: deps.sms,
     codeSecret: deps.codeSecret,
     limiter,
@@ -144,7 +160,7 @@ export function createApp(deps: AppDeps) {
   })
   const cookieName = deps.production ? '__Host-sid' : 'sid'
   const realtime: Notifier = deps.realtime ?? { send: () => {}, disconnect: () => {} }
-  const auth = requireAuth({ repository, sessions, cookieName })
+  const auth = requireAuth({ repository, sessions, cookieName, production: deps.production })
   const health = deps.health ?? createHealthRepository(pool, redis)
 
   const app = express()
@@ -168,6 +184,7 @@ export function createApp(deps: AppDeps) {
   app.use(requireSameOrigin(deps.corsOrigin))
   app.use(express.json({ limit: '100kb' }))
   app.use(cookieParser())
+  app.use(auditAdmin(pool, logger))
   app.use(
     '/api/v1/auth',
     authRoutes({
@@ -201,6 +218,7 @@ export function createApp(deps: AppDeps) {
   seller.use(sellerRoutes(sellers))
   app.use('/api/v1/seller', auth, requireRole('seller'), seller)
   const admin = Router()
+  admin.use('/audit', auditRoutes(pool))
   admin.use('/applications', adminApplicationRoutes(sellersService, sellers))
   admin.use('/shops', adminShopRoutes(sellers))
   admin.use('/orders', adminOrderRoutes(orders))
@@ -209,7 +227,7 @@ export function createApp(deps: AppDeps) {
   admin.use('/payouts', adminPayoutRoutes(money))
   admin.use('/settings', adminSettingsRoutes(money))
   admin.use('/support', adminSupportRoutes(chat))
-  app.use('/api/v1/admin', auth, requireRole('admin'), admin)
+  app.use('/api/v1/admin', auth, requireSecondFactor, requireRole('admin'), admin)
 
   // Только для вошедших.
   app.use(['/api/v1/cart', '/api/v1/me/favorites', '/api/v1/checkout', '/api/v1/orders', '/api/v1/conversations'], auth)

@@ -8,6 +8,7 @@ import type { Alerts } from '../alerts/alerts'
 import type { SmsSender } from '../sms/sms.sender'
 import { logoUrl } from '../uploads/images'
 import type { AuthRepository, CodePurpose, UserRecord } from './auth.repository'
+import type { SecondFactor } from './totp'
 import type { Devices } from './devices'
 import type { LoginSteps } from './login-steps'
 import { sessionId, type Sessions } from './sessions'
@@ -34,7 +35,14 @@ export interface Visitor {
   flow: string
 }
 
-export const toUser = ({ id, name, phone, avatar, roles }: UserRecord): User => ({ id, name, phone, avatar: logoUrl(avatar), roles })
+export const toUser = ({ id, name, phone, avatar, roles, secondFactor }: UserRecord): User => ({
+  id,
+  name,
+  phone,
+  avatar: logoUrl(avatar),
+  roles,
+  secondFactor,
+})
 
 export function createAuthService(deps: {
   repository: AuthRepository
@@ -42,13 +50,18 @@ export function createAuthService(deps: {
   limiter: RateLimiter
   devices: Devices
   steps: LoginSteps
+  totpSteps: LoginSteps
+  secondFactor: SecondFactor
+  // Запись в журнал действий: кто из администраторов вошёл или не прошёл второй код.
+  journal: (userId: string, action: string, details: object) => Promise<void>
+  notifyAdmins: (text: string) => Promise<void>
   sms: SmsSender
   codeSecret: string
   logger: Logger
   smsDailyLimit?: number
   alerts: Alerts
 }) {
-  const { repository, sessions, limiter, devices, steps, sms, codeSecret, logger, smsDailyLimit = 1000 } = deps
+  const { repository, sessions, limiter, devices, steps, totpSteps, secondFactor, sms, codeSecret, logger, smsDailyLimit = 1000 } = deps
   const hashCode = (phone: string, code: string) => createHmac('sha256', codeSecret).update(`${phone}:${code}`).digest('hex')
   // Чтобы по времени ответа нельзя было узнать, есть ли такой номер.
   const dummyHash = hash(randomUUID())
@@ -102,12 +115,26 @@ export function createAuthService(deps: {
     }
   }
 
+  const who = (user: UserRecord) => `${user.name} (+992•••••${user.phone.slice(-4)})`
+
   // Вход выполнен: сессия и знакомое устройство на следующий раз.
-  const signIn = async (user: UserRecord, device?: string) => ({
-    user: toUser(user),
-    token: await sessions.create(user.id),
-    device: await devices.remember(user.id, device),
-  })
+  // О каждом входе администратора остаётся запись, и о нём узнают все администраторы.
+  const signIn = async (user: UserRecord, { ip, device }: Visitor, mfa = false) => {
+    const admin = user.roles.includes('admin')
+    const token = await sessions.create(user.id, admin ? { mfa } : undefined)
+    if (admin) {
+      await deps.journal(user.id, 'admin.login', { ip, mfa })
+      await deps.notifyAdmins(`${who(user)}, адрес ${ip}`)
+    }
+    return { user: toUser(user), token, admin, device: await devices.remember(user.id, device) }
+  }
+
+  // Пароль (или SMS) подтверждён. Администратору со вторым кодом этого мало.
+  async function finish(user: UserRecord, visitor: Visitor) {
+    if (!user.totp || !user.roles.includes('admin')) return signIn(user, visitor)
+    await totpSteps.put(visitor.flow, { phone: user.phone, userId: user.id, hash: '' })
+    return { step: 'totp' as const }
+  }
 
   // Лимиты номера исчерпаны, а это незнакомое устройство. Ответ один и тот же, верен пароль или нет,
   // поэтому подбирать пароль это не помогает. SMS уходит только при верном пароле.
@@ -172,8 +199,8 @@ export function createAuthService(deps: {
       await sendNewCode(phone, purpose, flow, undefined, taken ? () => alreadyRegistered : codeText)
     },
 
-    async register(input: { name: string; phone: string; password: string; code: string }, { device, flow }: Visitor) {
-      const codeId = await checkCode(input.phone, 'register', input.code, flow)
+    async register(input: { name: string; phone: string; password: string; code: string }, visitor: Visitor) {
+      const codeId = await checkCode(input.phone, 'register', input.code, visitor.flow)
       const userId = await repository.createBuyer(codeId, {
         name: input.name,
         phone: input.phone,
@@ -181,10 +208,11 @@ export function createAuthService(deps: {
       })
       const user = userId ? await repository.findById(userId) : undefined
       if (!user) throw badCode()
-      return signIn(user, device)
+      return signIn(user, visitor)
     },
 
-    async login(phone: string, password: string, { ip, device, flow }: Visitor) {
+    async login(phone: string, password: string, visitor: Visitor) {
+      const { ip, device, flow } = visitor
       // Знакомое устройство считается отдельно: чужие попытки его не закрывают.
       const known = Boolean(device) && (await devices.knows(device as string, phone))
       let limited = false
@@ -210,10 +238,11 @@ export function createAuthService(deps: {
         await limiter.reset(`login-pair:${ip}:${phone}`)
         await limiter.refund(`login-phone:${phone}`)
       }
-      return signIn(user, device)
+      return finish(user, visitor)
     },
 
-    async loginByCode(code: string, { device, flow }: Visitor) {
+    async loginByCode(code: string, visitor: Visitor) {
+      const { flow } = visitor
       const step = await steps.attempt(flow)
       const badStep = () => new AppError(400, 'BAD_CODE', 'Код неверный или устарел. Войдите ещё раз')
       if (!step || step.attempts > CODE_ATTEMPTS) throw badStep()
@@ -221,11 +250,30 @@ export function createAuthService(deps: {
       const expected = Buffer.from(step.hash)
       const given = Buffer.from(user ? hashCode(user.phone, code) : hashCode('', code))
       if (!user || user.blocked || !timingSafeEqual(expected, given) || !(await steps.finish(flow))) throw badStep()
-      return signIn(user, device)
+      return finish(user, visitor)
+    },
+
+    async loginByTotp(code: string, visitor: Visitor) {
+      const badStep = () => new AppError(400, 'BAD_CODE', 'Код неверный или устарел. Введите новый или войдите заново')
+      const step = await totpSteps.attempt(visitor.flow)
+      if (!step || step.attempts > CODE_ATTEMPTS) throw badStep()
+      const user = await repository.findById(step.userId)
+      if (!user || user.blocked) throw badStep()
+      // Подбор шести цифр: не больше 10 попыток за 15 минут и 30 за сутки на человека.
+      await limiter.consume(`totp:${user.id}`, 10, LOGIN_WINDOW)
+      await limiter.consume(`totp-day:${user.id}`, 30, DAY)
+      if (!(await secondFactor.check(user.id, code))) {
+        await deps.journal(user.id, 'admin.totp_failed', { ip: visitor.ip })
+        await deps.alerts.raise(`totp:${user.id}`, `Неверный второй код при входе ${who(user)}. Если это не вы, смените пароль.`)
+        throw badStep()
+      }
+      if (!(await totpSteps.finish(visitor.flow))) throw badStep()
+      return signIn(user, visitor, true)
     },
 
     forgetDevices: (userId: string) => devices.forget(userId),
 
+    // Пароль меняется, но входа это не даёт: администратору всё равно нужен второй код.
     async resetPassword(input: { phone: string; password: string; code: string }, { ip, device, flow }: Visitor) {
       const codeId = await checkCode(input.phone, 'reset_password', input.code, flow)
       const user = await repository.findByPhone(input.phone)

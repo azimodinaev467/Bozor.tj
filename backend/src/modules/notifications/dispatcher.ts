@@ -6,7 +6,7 @@ import type { PushSender } from '../push/push.sender'
 import type { SmsSender } from '../sms/sms.sender'
 
 // Если push не дошёл ни на одно устройство, об этом сообщается по SMS.
-const BY_SMS: Notification['type'][] = ['order.new', 'order.arrived', 'order.delivered']
+const BY_SMS: Notification['type'][] = ['order.new', 'order.arrived', 'order.delivered', 'admin.login']
 
 interface Pending {
   id: string

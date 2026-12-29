@@ -10,9 +10,9 @@ local n = redis.call('HINCRBY', KEYS[1], 'attempts', 1)
 return { redis.call('HGET', KEYS[1], 'userId'), redis.call('HGET', KEYS[1], 'hash'), n }
 `
 
-// Второй шаг входа: код из SMS, привязанный к браузеру, который ввёл пароль.
-export function createLoginSteps(redis: Redis) {
-  const key = (flow: string) => `login-step:${sessionId(flow)}`
+// Второй шаг входа (код из SMS или из приложения), привязанный к браузеру, который ввёл пароль.
+export function createLoginSteps(redis: Redis, kind: 'login-step' | 'totp-step' = 'login-step') {
+  const key = (flow: string) => `${kind}:${sessionId(flow)}`
   return {
     async has(flow: string, phone: string): Promise<boolean> {
       return (await redis.hget(key(flow), 'phone')) === phone

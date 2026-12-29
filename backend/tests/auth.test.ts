@@ -1,4 +1,4 @@
-import { userSchema } from '@bozor/shared'
+import { auditEntrySchema, BACKGROUND_HEADER, pageSchema, userSchema } from '@bozor/shared'
 import { createHash } from 'node:crypto'
 import { Redis } from 'ioredis'
 import type pg from 'pg'
@@ -7,9 +7,11 @@ import request from 'supertest'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createApp } from '../src/app'
 import { createPool } from '../src/db/pool'
-import { createSessions, SESSION_SECONDS } from '../src/modules/auth/sessions'
+import { ADMIN_IDLE_SECONDS, ADMIN_SESSION_SECONDS, createSessions, SESSION_SECONDS } from '../src/modules/auth/sessions'
+import { base32, createSecondFactor, matchingStep, newSecret, stepAt, totpCode } from '../src/modules/auth/totp'
 import type { SmsMessage } from '../src/modules/sms/sms.sender'
 import { createTestDatabase } from './helpers/database'
+import { databaseIdle } from './helpers/idle'
 
 const ORIGIN = 'http://localhost:3000'
 const PHONE = '992900000001'
@@ -64,6 +66,7 @@ beforeEach(async () => {
   smsDelay = undefined
   flow = ''
   await redis.flushdb()
+  await databaseIdle(pool)
   await pool.query('TRUNCATE users, sms_codes RESTART IDENTITY CASCADE')
 })
 
@@ -410,8 +413,14 @@ describe('права ролей', () => {
     expect((await get('/admin/anything', cookie)).status).toBe(403)
 
     await pool.query("UPDATE user_roles SET role = 'admin' WHERE user_id = $1 AND role = 'seller'", [id])
-    expect((await get('/admin/anything', cookie)).status).toBe(404)
-    expect((await get('/seller/anything', cookie)).status).toBe(403)
+    // Права администратора начинают действовать только после нового входа.
+    expect((await get('/admin/anything', cookie)).status).toBe(401)
+    const admin = cookieOf(await post('/login', { phone: PHONE, password: PASSWORD }))
+    expect((await get('/admin/anything', admin)).status).toBe(404)
+    expect((await get('/seller/anything', admin)).status).toBe(403)
+
+    await pool.query("DELETE FROM user_roles WHERE user_id = $1 AND role = 'admin'", [id])
+    expect((await get('/admin/anything', admin)).status).toBe(403)
   })
 })
 
@@ -617,5 +626,188 @@ describe('проверка от ботов перед SMS', () => {
     await redis.del(`limit:sms-cooldown:${PHONE}`)
     expect((await call(app, '/sms', { ...body, challenge, nonce })).status).toBe(403)
     expect(sent).toHaveLength(1)
+  })
+})
+
+describe('защита администратора', () => {
+  const secondFactor = () => createSecondFactor(pool, deps.codeSecret)
+  const makeAdmin = async (phone = PHONE) => {
+    const { id } = await register(phone)
+    await pool.query("INSERT INTO user_roles (user_id, role) VALUES ($1, 'admin')", [id])
+    return id
+  }
+  const login = (password = PASSWORD) => {
+    flow = ''
+    return post('/login', { phone: PHONE, password })
+  }
+  const enable = async (id: string) => {
+    const secret = newSecret()
+    return { secret, codes: await secondFactor().enable(id, secret) }
+  }
+  const audit = async (action: string) => (await pool.query('SELECT * FROM audit_log WHERE action = $1 ORDER BY id', [action])).rows
+  const notes = async () => (await pool.query("SELECT type FROM notifications WHERE type LIKE 'admin.%' ORDER BY id")).rows.length
+
+  it('считает коды по RFC 6238', () => {
+    const secret = base32(Buffer.from('12345678901234567890'))
+    expect(totpCode(secret, stepAt(59_000))).toBe('287082')
+    expect(totpCode(secret, stepAt(1111111109_000))).toBe('081804')
+    expect(matchingStep(secret, '287082', 59_000)).toBe(1)
+    expect(matchingStep(secret, '287082', 180_000)).toBeNull()
+  })
+
+  it('вход администратора короткий, старый обычный вход прав не даёт', async () => {
+    const { cookie } = await register()
+    await pool.query("INSERT INTO user_roles (user_id, role) SELECT id, 'admin' FROM users")
+    // Вход, сделанный до выдачи прав, живёт 30 дней и администратору не годится.
+    expect((await get('/auth/me', cookie)).status).toBe(401)
+
+    const response = await login()
+    const admin = cookieOf(response)
+    expect(String(response.headers['set-cookie'])).toContain(`Max-Age=${ADMIN_SESSION_SECONDS}`)
+    expect((await get('/admin/audit', admin)).status).toBe(200)
+    for (const name of await redis.keys('session:*')) {
+      if (!(await redis.get(name))?.includes('|')) continue
+      expect(await redis.ttl(name)).toBeLessThanOrEqual(ADMIN_IDLE_SECONDS)
+      // Двенадцать часов прошли: действия не спасают.
+      await redis.set(name, `${(await redis.get(name))?.split('|')[0]}|${Date.now() - 1000}|0`, 'KEEPTTL')
+    }
+    expect((await get('/auth/me', admin)).status).toBe(401)
+  })
+
+  const adminSession = async () => {
+    for (const name of await redis.keys('session:*')) if ((await redis.get(name))?.includes('|')) return name
+    throw new Error('нет входа администратора')
+  }
+
+  it('фоновые запросы вход не продлевают, действия продлевают', async () => {
+    await makeAdmin()
+    const cookie = cookieOf(await login())
+    const session = await adminSession()
+    await redis.expire(session, 100)
+    expect((await get('/auth/me', cookie).set(BACKGROUND_HEADER, '1')).status).toBe(200)
+    expect((await get('/admin/audit', cookie).set(BACKGROUND_HEADER, '1')).status).toBe(200)
+    expect(await redis.ttl(session)).toBeLessThanOrEqual(100)
+    expect((await get('/auth/me', cookie)).status).toBe(200)
+    expect(await redis.ttl(session)).toBeGreaterThan(100)
+  })
+
+  it('после часа без действий вход заканчивается, даже пока открытая панель опрашивает сервер', async () => {
+    await makeAdmin()
+    const cookie = cookieOf(await login())
+    // Час почти прошёл: осталось полсекунды.
+    await redis.pexpire(await adminSession(), 500)
+    const poll = () => get('/auth/me', cookie).set(BACKGROUND_HEADER, '1')
+    expect((await poll()).status).toBe(200)
+    await vi.waitFor(async () => expect((await poll()).status).toBe(401), { timeout: 3000, interval: 100 })
+  })
+
+  it('администратору без второго кода сообщается, что сделать', async () => {
+    const id = await makeAdmin()
+    const cookie = cookieOf(await login())
+    expect((await get('/auth/me', cookie)).body.data.secondFactor).toBeUndefined()
+    // Второй код включили после входа: этот вход подтверждён только паролем.
+    await enable(id)
+    const me = userSchema.parse((await get('/auth/me', cookie)).body.data)
+    expect(me.roles).not.toContain('admin')
+    expect(me.secondFactor).toBe('login')
+  })
+
+  it('со вторым кодом пароля мало; код действует один раз, запасной тоже', async () => {
+    const id = await makeAdmin()
+    const { secret, codes } = await enable(id)
+    const step = await login()
+    expect(step.status).toBe(202)
+    expect(step.body.data).toEqual({ step: 'totp' })
+    expect(namedCookie(step, 'sid')).toBe('')
+
+    const code = totpCode(secret, stepAt(Date.now()))
+    const done = await post('/login/totp', { code })
+    expect(done.status).toBe(200)
+    expect((await get('/admin/audit', cookieOf(done))).status).toBe(200)
+
+    await login()
+    expect((await post('/login/totp', { code })).status).toBe(400)
+    expect((await post('/login/totp', { code: codes[0] })).status).toBe(200)
+    await login()
+    expect((await post('/login/totp', { code: codes[0] })).status).toBe(400)
+    expect((await post('/login/totp', { code: codes[1]?.toLowerCase().replace('-', '') })).status).toBe(200)
+    const stored = await pool.query('SELECT secret, backup_codes FROM user_totp')
+    expect(stored.rows[0]?.secret).not.toContain(secret)
+    expect(stored.rows[0]?.backup_codes).toHaveLength(8)
+    expect(stored.rows[0]?.backup_codes.join()).not.toContain(codes[2]?.replace('-', ''))
+  })
+
+  it('без своей метки браузера код не принимается, перебор ограничен, админ предупреждён', async () => {
+    const id = await makeAdmin()
+    const { secret } = await enable(id)
+    await login()
+    const valid = () => totpCode(secret, stepAt(Date.now()))
+    const stranger = await request(app).post('/api/v1/auth/login/totp').set('Origin', ORIGIN).send({ code: valid() })
+    expect(stranger.status).toBe(400)
+
+    const wrong = ['000000', '111111', '222222', '333333', '444444', '555555'].filter((code) => code !== valid()).slice(0, 5)
+    for (const code of wrong) expect((await post('/login/totp', { code })).status).toBe(400)
+    expect((await post('/login/totp', { code: valid() })).status).toBe(400)
+    expect(await audit('admin.totp_failed')).toHaveLength(5)
+    expect(await notes()).toBe(1)
+    // Новый вход по паролю не обнуляет счётчик попыток.
+    for (let i = 0; i < 5; i++) {
+      await login()
+      await post('/login/totp', { code: '999999' })
+    }
+    await login()
+    expect((await post('/login/totp', { code: valid() })).status).toBe(429)
+  })
+
+  it('сброс пароля не даёт входа без второго кода', async () => {
+    const id = await makeAdmin()
+    await enable(id)
+    flow = ''
+    sent = []
+    await sendCode(PHONE, 'reset_password')
+    const reset = await post('/reset-password', { phone: PHONE, password: 'new-password-2', code: lastCode() })
+    expect(reset.status).toBe(204)
+    expect(namedCookie(reset, 'sid')).toBe('')
+    expect((await login('new-password-2')).body.data).toEqual({ step: 'totp' })
+  })
+
+  it('в production без второго кода админка закрыта с понятной причиной', async () => {
+    await makeAdmin()
+    const live = createApp({ ...deps, production: true })
+    const origin = (call: request.Test) => call.set('Origin', ORIGIN)
+    const response = await origin(request(live).post('/api/v1/auth/login')).send({ phone: PHONE, password: PASSWORD })
+    const cookie = namedCookie(response, '__Host-sid')
+    expect(cookie).not.toBe('')
+    const refused = await request(live).get('/api/v1/admin/audit').set('Cookie', cookie)
+    expect(refused.status).toBe(403)
+    expect(refused.body.error.code).toBe('TOTP_REQUIRED')
+    const me = (await request(live).get('/api/v1/auth/me').set('Cookie', cookie)).body.data
+    expect(me.roles).not.toContain('admin')
+    expect(me.secondFactor).toBe('setup')
+  })
+
+  it('о каждом входе администратора есть запись и уведомление, действия идут в журнал', async () => {
+    await makeAdmin()
+    const first = cookieOf(await login())
+    await login()
+    expect(await audit('admin.login')).toHaveLength(2)
+    expect(await notes()).toBe(2)
+
+    await request(app).post('/api/v1/admin/shops/999999/block').set('Origin', ORIGIN).set('Cookie', first).send({})
+    await get('/admin/audit', first)
+    await vi.waitFor(async () => expect(await audit('admin.request')).toHaveLength(1))
+    const [entry] = await audit('admin.request')
+    expect(entry).toMatchObject({ entity_id: '/api/v1/admin/shops/999999/block' })
+    expect(entry.details).toMatchObject({ method: 'POST', status: expect.any(Number) })
+    expect(JSON.stringify(entry)).not.toContain(PASSWORD)
+
+    const listed = pageSchema(auditEntrySchema).parse((await get('/admin/audit', first)).body.data)
+    expect(listed.items[0]).toMatchObject({ action: 'admin.request', actor: 'Тест' })
+  })
+
+  it('покупателю журнал недоступен', async () => {
+    const { cookie } = await register()
+    expect((await get('/admin/audit', cookie)).status).toBe(403)
+    expect((await get('/admin/audit')).status).toBe(401)
   })
 })

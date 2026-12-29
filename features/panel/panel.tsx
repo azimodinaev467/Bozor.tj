@@ -10,6 +10,7 @@ import { panelNav } from '@/features/demo/seed'
 import { useStore } from '@/features/demo/store'
 import { SharedModals } from '@/features/demo/shared-modals'
 import { AdminSupport } from '@/features/chat/admin-support'
+import { AdminAudit } from '@/features/audit/admin-audit'
 import { UnreadBadge } from '@/features/chat/badge'
 import { AdminComplaints } from '@/features/orders/admin-complaints'
 import { AdminOrders } from '@/features/orders/admin-orders'
@@ -126,6 +127,8 @@ export function Panel({ admin }: { admin: boolean }) {
             <AdminOrders />
           ) : section === 'Поддержка' ? (
             <AdminSupport />
+          ) : section === 'Журнал' ? (
+            <AdminAudit />
           ) : (
             <>
               <p className="mb-4 text-sm text-muted">Демонстрационные данные: настоящие появятся на следующих этапах.</p>

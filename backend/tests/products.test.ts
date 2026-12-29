@@ -12,6 +12,7 @@ import { createApp } from '../src/app'
 import { createPool } from '../src/db/pool'
 import { createSessions } from '../src/modules/auth/sessions'
 import { createTestDatabase } from './helpers/database'
+import { databaseIdle } from './helpers/idle'
 
 const ORIGIN = 'http://localhost:3000'
 let pool: pg.Pool
@@ -65,7 +66,7 @@ async function signIn(...roles: Role[]): Promise<Person> {
   )
   const id = rows[0]?.id ?? ''
   for (const role of ['buyer', ...roles]) await pool.query('INSERT INTO user_roles (user_id, role) VALUES ($1, $2)', [id, role])
-  return { id, cookie: `sid=${await createSessions(redis).create(id)}` }
+  return { id, cookie: `sid=${await createSessions(redis).create(id, roles.includes('admin') ? { mfa: false } : undefined)}` }
 }
 
 async function openShop(owner: Person, name: string, slug: string) {
@@ -106,6 +107,7 @@ const titles = async (query = '') => (await list(query)).items.map((item) => ite
 
 beforeEach(async () => {
   await redis.flushdb()
+  await databaseIdle(pool)
   await pool.query('TRUNCATE users, shops, products, audit_log, subscriptions RESTART IDENTITY CASCADE')
   ;[admin, seller, rival, buyer] = [await signIn('admin'), await signIn('seller'), await signIn('seller'), await signIn()]
   shopId = await openShop(seller, 'Вкусный дом', 'vkusnyi-dom')

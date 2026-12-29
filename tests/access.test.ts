@@ -4,6 +4,7 @@ import { NextRequest } from 'next/server'
 import type { ReactElement, ReactNode } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { Forbidden } from '@/components/forbidden'
+import { SecondFactorNeeded } from '@/features/auth/second-factor-needed'
 import { Guard } from '@/lib/server/guard'
 import { getSession } from '@/lib/server/session'
 import { config, middleware } from '@/middleware'
@@ -63,6 +64,23 @@ describe('закрытые страницы', () => {
       session(user('buyer', role ?? 'buyer'))
       expect(await Guard(props)).toBe(props.children)
     })
+  })
+})
+
+describe('администратор без второго кода', () => {
+  const props = async (file: string) => ((await pages[file]?.()) as { default: () => GuardElement }).default().props
+
+  it.each(['setup', 'login'] as const)('вместо «нет доступа» видит, что сделать (%s)', async (secondFactor) => {
+    session({ ...user('buyer'), secondFactor })
+    const shown = (await Guard(await props('../app/(protected)/admin/[[...section]]/page.tsx'))) as ReactElement<{ kind: string }>
+    expect(shown.type).toBe(SecondFactorNeeded)
+    expect(shown.props.kind).toBe(secondFactor)
+  })
+
+  it('чужой раздел закрыт как обычно', async () => {
+    session({ ...user('buyer'), secondFactor: 'setup' })
+    const shown = (await Guard(await props('../app/(protected)/seller/[[...section]]/page.tsx'))) as ReactElement
+    expect(shown.type).toBe(Forbidden)
   })
 })
 

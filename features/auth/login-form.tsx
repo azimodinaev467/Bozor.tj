@@ -1,6 +1,6 @@
 'use client'
 
-import { loginCodeSchema, loginSchema, loginStepSchema } from '@bozor/shared'
+import { loginCodeSchema, loginSchema, loginStepSchema, loginTotpSchema } from '@bozor/shared'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useMutation } from '@tanstack/react-query'
 import Link from 'next/link'
@@ -21,10 +21,49 @@ export function LoginForm({ next, required }: { next: string; required: boolean 
   })
   const confirm = useMutation({
     mutationFn: (values: { code: string }) => api('/auth/login/code', values),
+    onSuccess: (data) => {
+      if (!loginStepSchema.safeParse(data).success) window.location.assign(next)
+    },
+  })
+  const totpForm = useForm({ resolver: zodResolver(loginTotpSchema), defaultValues: { code: '' } })
+  const totp = useMutation({
+    mutationFn: (values: { code: string }) => api('/auth/login/totp', values),
     onSuccess: () => window.location.assign(next),
   })
-  const needsCode = loginStepSchema.safeParse(login.data).success
-  if (needsCode)
+  // После SMS может понадобиться ещё код из приложения. Когда вход уже выполнен, остаёмся на той же форме:
+  // иначе на миг вернулась бы первая, пока браузер открывает следующую страницу.
+  const stepOf = (data: unknown) => loginStepSchema.safeParse(data).data?.step
+  const step = stepOf(confirm.data) ?? stepOf(login.data)
+  const back = () => {
+    for (const request of [login, confirm, totp]) request.reset()
+    codeForm.reset()
+    totpForm.reset()
+  }
+  if (step === 'totp')
+    return (
+      <AuthCard title="Вход">
+        <p role="status" className="rounded-2xl bg-soft px-4 py-3 text-sm font-semibold text-brand">
+          Введите код из приложения-аутентификатора. Нет телефона под рукой — введите запасной код.
+        </p>
+        <form className="grid gap-4" noValidate onSubmit={totpForm.handleSubmit((values) => totp.mutate(values))}>
+          <Field
+            label="Код из приложения"
+            autoComplete="one-time-code"
+            maxLength={12}
+            error={totpForm.formState.errors.code?.message}
+            {...totpForm.register('code')}
+          />
+          <FormError error={totp.error} retry={() => totp.variables && totp.mutate(totp.variables)} />
+          <BusyButton className={primary} busy={totp.isPending || totp.isSuccess}>
+            Войти
+          </BusyButton>
+        </form>
+        <button type="button" className="text-left text-sm font-semibold text-brand underline" onClick={back}>
+          Назад
+        </button>
+      </AuthCard>
+    )
+  if (step === 'code')
     return (
       <AuthCard title="Вход">
         <p role="status" className="rounded-2xl bg-soft px-4 py-3 text-sm font-semibold text-brand">
@@ -44,7 +83,7 @@ export function LoginForm({ next, required }: { next: string; required: boolean 
             Войти
           </BusyButton>
         </form>
-        <button type="button" className="text-left text-sm font-semibold text-brand underline" onClick={() => login.reset()}>
+        <button type="button" className="text-left text-sm font-semibold text-brand underline" onClick={back}>
           Назад
         </button>
         <Link href="/reset-password" className="text-sm font-semibold text-brand underline">
@@ -76,7 +115,7 @@ export function LoginForm({ next, required }: { next: string; required: boolean 
           {...register('password')}
         />
         <FormError error={login.error} retry={() => login.variables && login.mutate(login.variables)} />
-        <BusyButton className={primary} busy={login.isPending || (login.isSuccess && !needsCode)}>
+        <BusyButton className={primary} busy={login.isPending || login.isSuccess}>
           Войти
         </BusyButton>
       </form>

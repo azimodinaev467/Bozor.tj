@@ -42,7 +42,7 @@ export function authRoutes(deps: {
     res.clearCookie(cookieName, cookie).status(204).end()
   })
   router.post('/reset-password', async (req, res) => {
-    await service.resetPassword(resetPasswordSchema.parse(req.body))
+    await service.resetPassword(resetPasswordSchema.parse(req.body), req.ip ?? 'unknown')
     res.status(204).end()
   })
   router.get('/me', auth, (req, res) => {

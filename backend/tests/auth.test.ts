@@ -148,6 +148,22 @@ describe('лимиты SMS', () => {
     expect((await sendCode()).status).toBe(429)
   })
 
+  it('исчерпанные одним адресом запросы не мешают хозяину номера', async () => {
+    for (let i = 0; i < 6; i++) await sendCode()
+    await redis.del(`limit:sms-cooldown:${PHONE}`)
+    const owner = await post('/sms', { phone: PHONE, purpose: 'register' }).set('X-Forwarded-For', '203.0.113.20')
+    expect(owner.status).toBe(200)
+  })
+
+  it('с многих адресов на один номер не больше 10 SMS в час', async () => {
+    const from = async (n: number) => {
+      await redis.del(`limit:sms-cooldown:${PHONE}`)
+      return post('/sms', { phone: PHONE, purpose: 'register' }).set('X-Forwarded-For', `203.0.113.${n}`)
+    }
+    for (let i = 0; i < 10; i++) expect((await from(i)).status).toBe(200)
+    expect((await from(99)).status).toBe(429)
+  })
+
   it('не больше 20 в час с одного IP на разные номера', async () => {
     for (let i = 0; i < 20; i++) expect((await sendCode(`9929000001${String(i).padStart(2, '0')}`)).status).toBe(200)
     expect((await sendCode('992900000999')).status).toBe(429)
@@ -208,6 +224,22 @@ describe('вход и выход', () => {
     await register()
     for (let i = 0; i < 10; i++) await post('/login', { phone: PHONE, password: 'wrong-password' })
     expect((await post('/login', { phone: PHONE, password: PASSWORD })).status).toBe(429)
+  })
+
+  it('чужие неудачи с другого адреса не закрывают вход хозяину', async () => {
+    await register()
+    const attacker = () => post('/login', { phone: PHONE, password: 'wrong-password' }).set('X-Forwarded-For', '203.0.113.30')
+    for (let i = 0; i < 12; i++) await attacker()
+    expect((await attacker()).status).toBe(429)
+    expect((await post('/login', { phone: PHONE, password: PASSWORD }).set('X-Forwarded-For', '203.0.113.31')).status).toBe(200)
+  })
+
+  it('с многих адресов пароль не подобрать: общий лимит на номер 50', async () => {
+    await register()
+    const from = (n: number, password: string) => post('/login', { phone: PHONE, password }).set('X-Forwarded-For', `203.0.113.${n}`)
+    for (let i = 0; i < 50; i++) expect((await from(i, 'wrong-password')).status).toBe(401)
+    expect((await from(60, 'wrong-password')).status).toBe(429)
+    expect((await from(61, PASSWORD)).status).toBe(429)
   })
 
   it('выход уничтожает сессию на сервере', async () => {

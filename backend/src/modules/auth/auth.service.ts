@@ -54,10 +54,13 @@ export function createAuthService(deps: {
   return {
     // Ответ одинаковый, есть номер в базе или нет.
     async sendCode(phone: string, purpose: CodePurpose, ip: string): Promise<void> {
+      // Сначала то, что привязано к адресу: отклонённый здесь не расходует лимиты самого номера.
       await limiter.consume(`sms-ip:${ip}`, 20, HOUR)
+      await limiter.consume(`sms-pair:${ip}:${phone}`, 5, HOUR)
       await limiter.consume(`sms-cooldown:${phone}`, 1, RESEND_SECONDS)
-      await limiter.consume(`sms-hour:${phone}`, 5, HOUR)
-      await limiter.consume(`sms-day:${phone}`, 10, 24 * HOUR)
+      // Общие на номер: чтобы с многих адресов нельзя было засыпать человека SMS.
+      await limiter.consume(`sms-hour:${phone}`, 10, HOUR)
+      await limiter.consume(`sms-day:${phone}`, 20, 24 * HOUR)
       // Последним: отклонённые выше запросы общий потолок не расходуют.
       await limiter.consume('sms-total', smsDailyLimit, 24 * HOUR)
 
@@ -94,21 +97,27 @@ export function createAuthService(deps: {
 
     async login(phone: string, password: string, ip: string) {
       await limiter.consume(`login-ip:${ip}`, 100, LOGIN_WINDOW)
-      await limiter.consume(`login-phone:${phone}`, 10, LOGIN_WINDOW)
+      // 10 неудач с одного адреса не закрывают вход хозяину номера с другого.
+      await limiter.consume(`login-pair:${ip}:${phone}`, 10, LOGIN_WINDOW)
+      // Общий лимит на номер: подбирать пароль с многих адресов тоже нельзя.
+      await limiter.consume(`login-phone:${phone}`, 50, LOGIN_WINDOW)
       const user = await repository.findByPhone(phone)
       const matches = await verify(user?.passwordHash ?? (await dummyHash), password)
       if (!user || !matches) throw badCredentials()
       if (user.blocked) throw new AppError(403, 'BLOCKED', 'Аккаунт заблокирован. Напишите в поддержку')
       await limiter.refund(`login-ip:${ip}`)
-      await limiter.reset(`login-phone:${phone}`)
+      await limiter.reset(`login-pair:${ip}:${phone}`)
+      await limiter.refund(`login-phone:${phone}`)
       return { user: toUser(user), token: await sessions.create(user.id) }
     },
 
-    async resetPassword(input: { phone: string; password: string; code: string }) {
+    async resetPassword(input: { phone: string; password: string; code: string }, ip: string) {
       const codeId = await checkCode(input.phone, 'reset_password', input.code)
       const user = await repository.findByPhone(input.phone)
       if (!user || !(await repository.changePassword(codeId, user.id, await hash(input.password)))) throw badCode()
       await sessions.destroyAll(user.id)
+      // Хозяин подтвердил номер: прежние неудачи больше не мешают ему войти.
+      await limiter.reset(`login-pair:${ip}:${input.phone}`)
       await limiter.reset(`login-phone:${input.phone}`)
     },
   }

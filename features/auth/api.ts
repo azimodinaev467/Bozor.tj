@@ -107,11 +107,11 @@ export function useSetAvatar() {
   return { ...save, percent }
 }
 
-export function useLogout() {
+export function useLogout(everywhere = false) {
   const client = useQueryClient()
   return useMutation({
     mutationFn: async () => {
-      await api('/auth/logout', {})
+      await api(everywhere ? '/auth/logout-all' : '/auth/logout', {})
       // Заказы этого аккаунта не должны приходить на устройство после выхода.
       await forgetDevice().catch(() => undefined)
     },

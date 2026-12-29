@@ -21,6 +21,9 @@ export function createPushRepository(pool: pg.Pool) {
     async remove(userId: string, endpoint: string) {
       await pool.query('DELETE FROM push_subscriptions WHERE user_id = $1 AND endpoint = $2', [userId, endpoint])
     },
+    async removeAll(userId: string) {
+      await pool.query('DELETE FROM push_subscriptions WHERE user_id = $1', [userId])
+    },
     async drop(endpoint: string) {
       await pool.query('DELETE FROM push_subscriptions WHERE endpoint = $1', [endpoint])
     },

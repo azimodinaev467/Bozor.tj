@@ -19,11 +19,9 @@ export function createSessions(redis: Redis) {
         .exec()
       return token
     },
+    // Срок отсчитывается от входа и не продлевается: украденная сессия не живёт вечно.
     async userId(token: string): Promise<string | null> {
-      const userId = await redis.getex(`session:${sessionId(token)}`, 'EX', SESSION_SECONDS)
-      // Список сессий должен жить не меньше самих сессий, иначе смена пароля их не найдёт.
-      if (userId) await redis.expire(`user-sessions:${userId}`, SESSION_SECONDS)
-      return userId
+      return redis.get(`session:${sessionId(token)}`)
     },
     async destroy(token: string): Promise<void> {
       await redis.del(`session:${sessionId(token)}`)

@@ -153,7 +153,18 @@ export function createApp(deps: AppDeps) {
   app.use(requireSameOrigin(deps.corsOrigin))
   app.use(express.json({ limit: '100kb' }))
   app.use(cookieParser())
-  app.use('/api/v1/auth', authRoutes({ service, sessions, auth, cookieName, secureCookie: deps.production, realtime }))
+  app.use(
+    '/api/v1/auth',
+    authRoutes({
+      service,
+      sessions,
+      auth,
+      cookieName,
+      secureCookie: deps.production,
+      realtime,
+      forgetDevices: createPushRepository(pool).removeAll,
+    }),
+  )
 
   const { orders, complaints, reviews, media, subscriptions, testPayments } = createOrderServices(deps)
   const money = createMoneyService(pool)

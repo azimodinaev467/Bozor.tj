@@ -274,6 +274,29 @@ describe('вход и выход', () => {
   })
 })
 
+describe('срок входа и выход везде', () => {
+  it('сессия не продлевается: живёт 30 дней от входа', async () => {
+    const { cookie } = await register()
+    const [key] = await redis.keys('session:*')
+    await redis.expire(key as string, 100)
+    expect((await get('/auth/me', cookie)).status).toBe(200)
+    expect(await redis.ttl(key as string)).toBeLessThanOrEqual(100)
+  })
+
+  it('«выйти на всех устройствах» закрывает все сессии этого человека', async () => {
+    const { cookie } = await register()
+    const second = cookieOf(await post('/login', { phone: PHONE, password: PASSWORD }))
+    await pool.query(
+      "INSERT INTO push_subscriptions (user_id, endpoint, p256dh, auth) VALUES (1, 'https://fcm.googleapis.com/x', 'k', 'a')",
+    )
+    expect((await post('/logout-all', {})).status).toBe(401)
+    expect((await post('/logout-all', {}, cookie)).status).toBe(204)
+    expect((await get('/auth/me', cookie)).status).toBe(401)
+    expect((await get('/auth/me', second)).status).toBe(401)
+    expect((await pool.query('SELECT 1 FROM push_subscriptions')).rowCount).toBe(0)
+  })
+})
+
 describe('восстановление пароля', () => {
   it('меняет пароль и закрывает все старые сессии', async () => {
     const { cookie } = await register()
@@ -364,11 +387,11 @@ describe('корзина, избранное, заказы и чаты', () => {
 })
 
 describe('сессии', () => {
-  it('срок списка сессий продлевается вместе с сессией', async () => {
+  it('список сессий живёт не меньше самой новой из них', async () => {
     const sessions = createSessions(redis)
-    const token = await sessions.create('1')
+    await sessions.create('1')
     await redis.expire('user-sessions:1', 10)
-    expect(await sessions.userId(token)).toBe('1')
+    await sessions.create('1')
     expect(await redis.ttl('user-sessions:1')).toBeGreaterThan(SESSION_SECONDS - 60)
   })
 })

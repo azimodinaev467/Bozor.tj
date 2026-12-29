@@ -68,6 +68,7 @@ export function SellerPromo() {
 }
 
 export function RoleLinks() {
+  const logout = useLogout(true)
   const roles = useMe().data?.roles ?? []
   const links = [
     roles.length > 0 && { href: '/profile/notifications', label: 'Уведомления' },
@@ -80,6 +81,15 @@ export function RoleLinks() {
           {link.label}
         </Link>
       ))}
+      {roles.length > 0 && (
+        <button
+          className="font-semibold text-brand underline"
+          disabled={logout.isPending || logout.isSuccess}
+          onClick={() => logout.mutate()}
+        >
+          {logout.isError ? 'Не вышло, повторить' : 'Выйти на всех устройствах'}
+        </button>
+      )}
     </p>
   )
 }

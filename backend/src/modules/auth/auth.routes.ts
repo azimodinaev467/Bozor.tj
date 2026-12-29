@@ -12,6 +12,7 @@ export function authRoutes(deps: {
   cookieName: string
   secureCookie: boolean
   realtime: Notifier
+  forgetDevices: (userId: string) => Promise<void>
 }): Router {
   const { service, sessions, auth, cookieName } = deps
   const router = Router()
@@ -21,6 +22,11 @@ export function authRoutes(deps: {
   const end = async (token: string) => {
     await sessions.destroy(token)
     deps.realtime.disconnect({ token })
+  }
+
+  const signedOutEverywhere = async (userId: string) => {
+    deps.realtime.disconnect({ userId })
+    await deps.forgetDevices(userId)
   }
 
   router.use((_req, res, next) => {
@@ -48,9 +54,16 @@ export function authRoutes(deps: {
     if (token) await end(token)
     res.clearCookie(cookieName, cookie).status(204).end()
   })
+  // Потерянный телефон или чужой компьютер: закрывает все входы и уведомления на них.
+  router.post('/logout-all', auth, async (req, res) => {
+    const userId = req.user?.id as string
+    await sessions.destroyAll(userId)
+    await signedOutEverywhere(userId)
+    res.clearCookie(cookieName, cookie).status(204).end()
+  })
   router.post('/reset-password', async (req, res) => {
     const userId = await service.resetPassword(resetPasswordSchema.parse(req.body), req.ip ?? 'unknown')
-    deps.realtime.disconnect({ userId })
+    await signedOutEverywhere(userId)
     res.status(204).end()
   })
   router.get('/me', auth, (req, res) => {

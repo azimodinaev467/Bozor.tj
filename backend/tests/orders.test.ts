@@ -78,6 +78,7 @@ beforeAll(async () => {
     corsOrigin: ORIGIN,
     codeSecret: 'test-secret-test-secret-test-secret',
     production: false,
+    testPayments: true,
     push,
     sms: {
       send: async ({ phone, text }) => {
@@ -315,6 +316,13 @@ describe('оформление и оплата', () => {
     expect((await orders(buyer))[0]).toMatchObject({ status: 'refunded' })
     expect((await pool.query('SELECT amount, status FROM refunds')).rows).toEqual([{ amount: '115.00', status: 'done' }])
     expect(await stock(tech)).toBe(0)
+  })
+
+  it('без настройки TEST_PAYMENTS тестовой оплаты нет и в разработке', async () => {
+    const plain = createApp({ ...deps, testPayments: false })
+    const cookie = `sid=${await createSessions(redis).create(buyer.id)}`
+    const button = await request(plain).post('/api/v1/checkout/1/test-pay').set('Origin', ORIGIN).set('Cookie', cookie)
+    expect(button.status).toBe(404)
   })
 
   it('в production тестовой оплаты нет', async () => {

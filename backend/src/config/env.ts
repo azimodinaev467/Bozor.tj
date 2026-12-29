@@ -4,7 +4,10 @@ const optional = z.preprocess((value) => (value === '' ? undefined : value), z.s
 
 const envSchema = z
   .object({
-    NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+    // Забытая настройка не должна открывать тестовые режимы: без неё сервер считается боевым.
+    NODE_ENV: z.enum(['development', 'test', 'production']).default('production'),
+    // «on» включает тестовую оплату: любой покупатель «оплачивает» заказ без денег.
+    TEST_PAYMENTS: optional.pipe(z.literal('on').optional()).transform((value) => value === 'on'),
     PORT: z.coerce.number().int().positive().default(4000),
     DATABASE_URL: z.url({ protocol: /^postgres(ql)?$/ }),
     REDIS_URL: z.url({ protocol: /^rediss?$/ }),
@@ -23,6 +26,9 @@ const envSchema = z
     UPLOAD_DIR: optional.transform((value) => value ?? 'uploads'),
   })
   .superRefine((env, ctx) => {
+    if (env.TEST_PAYMENTS && env.NODE_ENV === 'production') {
+      ctx.addIssue({ code: 'custom', path: ['TEST_PAYMENTS'], message: 'только для разработки' })
+    }
     const push = [env.VAPID_PUBLIC_KEY, env.VAPID_PRIVATE_KEY, env.VAPID_SUBJECT].filter(Boolean).length
     if (push !== 0 && push !== 3) {
       ctx.addIssue({ code: 'custom', path: ['VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, VAPID_SUBJECT'], message: 'нужны все три' })

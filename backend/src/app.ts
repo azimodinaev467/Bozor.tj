@@ -70,6 +70,7 @@ export interface AppDeps {
   uploadDir: string
   trustProxy?: string
   smsDailyLimit?: number
+  testPayments?: boolean
   health?: HealthRepository
   push?: PushSender | null
   // Мгновенные события чата. Без него чат работает обычными запросами.
@@ -81,7 +82,7 @@ export function createOrderServices(deps: AppDeps) {
   const { pool, logger } = deps
   // Тестовая оплата не может включиться в production; SmartPay подключается после получения документации.
   const repository = createOrdersRepository(pool)
-  const provider: PaymentProvider | null = deps.production ? null : createTestProvider()
+  const provider: PaymentProvider | null = deps.testPayments && !deps.production ? createTestProvider() : null
   const orders = createOrdersService({
     pool,
     logger,

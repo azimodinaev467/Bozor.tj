@@ -22,10 +22,12 @@ export async function recordSale(client: pg.ClientBase, order: { id: string; sho
 }
 
 // Заморожены записи заказа с открытой жалобой. У выплат нет заказа, они всегда уменьшают доступное.
+// На время выплаты смотреть нельзя: now() — начало транзакции, и отметка, ждавшая на блокировке,
+// сочла бы только что записанную выплату будущей и выплатила бы деньги второй раз.
 const SUMS = `
   COALESCE(sum(l.amount) FILTER (WHERE f.frozen), 0) AS frozen,
-  COALESCE(sum(l.amount) FILTER (WHERE NOT f.frozen AND l.available_at > now()), 0) AS waiting,
-  COALESCE(sum(l.amount) FILTER (WHERE NOT f.frozen AND l.available_at <= now()), 0) AS available,
+  COALESCE(sum(l.amount) FILTER (WHERE NOT f.frozen AND l.type <> 'payout' AND l.available_at > now()), 0) AS waiting,
+  COALESCE(sum(l.amount) FILTER (WHERE NOT f.frozen AND (l.type = 'payout' OR l.available_at <= now())), 0) AS available,
   COALESCE(-sum(l.amount) FILTER (WHERE l.type = 'payout'), 0) AS paid
   FROM ledger_entries l
   CROSS JOIN LATERAL (SELECT EXISTS (SELECT 1 FROM reports r WHERE r.order_id = l.order_id AND r.status = 'open') AS frozen) f`

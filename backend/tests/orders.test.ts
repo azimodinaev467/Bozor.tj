@@ -41,11 +41,13 @@ import { createUploadCleanup } from '../src/modules/uploads/cleanup'
 import { createPool } from '../src/db/pool'
 import { createRedis } from '../src/db/redis'
 import { createSessions } from '../src/modules/auth/sessions'
+import { createMoneyService } from '../src/modules/money/money'
 import { createRealtime } from '../src/modules/chat/realtime'
 import { videoType } from '../src/modules/uploads/media'
 import { isPlayableVideo } from '../src/modules/uploads/video'
 import type { PushSender } from '../src/modules/push/push.sender'
 import { createTestDatabase } from './helpers/database'
+import { overlap } from './helpers/overlap'
 
 const ORIGIN = 'http://localhost:3000'
 let pool: pg.Pool
@@ -1068,6 +1070,25 @@ describe('жалобы на товар, возвраты и выплаты', () 
     expect(results.map((r) => r.status).sort()).toEqual([204, 409])
     expect(await balance(tech)).toMatchObject({ available: 0, paid: 115 })
     expect((await pool.query('SELECT amount, status FROM payouts')).rows).toEqual([{ amount: '115.00', status: 'paid' }])
+  })
+
+  it('две наложившиеся отметки выплаты: деньги списываются один раз', async () => {
+    const admin = await signIn('admin')
+    await endHold((await received(tech)).id)
+    const [late, early] = await overlap(pool, (db) => createMoneyService(db).pay(admin.id, tech.id, 115))
+    expect(early.status).toBe('fulfilled')
+    expect(late).toMatchObject({ status: 'rejected', reason: { code: 'AMOUNT_CHANGED' } })
+    expect((await pool.query('SELECT amount FROM payouts')).rows).toEqual([{ amount: '115.00' }])
+    expect(await balance(tech)).toMatchObject({ available: 0, paid: 115 })
+  })
+
+  it('выплата вычитается из баланса, каким бы ни было её время', async () => {
+    const admin = await signIn('admin')
+    await endHold((await received(tech)).id)
+    await post(`/admin/payouts/${tech.id}`, admin, { amount: 115 }).expect(204)
+    await pool.query("UPDATE ledger_entries SET available_at = now() + interval '1 day' WHERE type = 'payout'")
+    expect(await balance(tech)).toMatchObject({ available: 0, waiting: 0, paid: 115 })
+    expect((await post(`/admin/payouts/${tech.id}`, admin, { amount: 115 })).status).toBe(409)
   })
 
   it('срок меняет только администратор, правила показывают его всем', async () => {

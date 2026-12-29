@@ -191,10 +191,13 @@ export function createSellersRepository(pool: pg.Pool) {
              SELECT $1, 0, 30, false WHERE NOT EXISTS (SELECT 1 FROM subscription_plans WHERE name = $1)`,
             [MANUAL_PLAN],
           )
+          // Без условия на starts_at: продление, ждавшее на блокировке, начало транзакцию раньше
+          // соседнего и по now() сочло бы его ещё не начавшимся. Оплаченный срок пропал бы.
           await client.query(
             `INSERT INTO subscriptions (shop_id, plan_id, status, starts_at, ends_at)
              SELECT $1, (SELECT min(id) FROM subscription_plans WHERE name = $2), 'active', now(),
-                    COALESCE(${subscriptionUntil('$1')}, now()) + make_interval(days => $3)`,
+                    COALESCE((SELECT max(ends_at) FROM subscriptions WHERE shop_id = $1 AND status = 'active' AND ends_at > now()), now())
+                      + make_interval(days => $3)`,
             [shopId, MANUAL_PLAN, days],
           )
         }

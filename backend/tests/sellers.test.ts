@@ -11,7 +11,9 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { createApp } from '../src/app'
 import { createPool } from '../src/db/pool'
 import { createSessions } from '../src/modules/auth/sessions'
+import { createSellersRepository } from '../src/modules/sellers/sellers.repository'
 import { createTestDatabase } from './helpers/database'
+import { overlap } from './helpers/overlap'
 
 const ORIGIN = 'http://localhost:3000'
 let pool: pg.Pool
@@ -240,5 +242,25 @@ describe('решение админа', () => {
     expect((await submit(user.cookie)).status).toBe(201)
     expect((await post('/admin/applications/99/approve', admin.cookie)).status).toBe(404)
     expect((await post('/admin/applications/abc/approve', admin.cookie)).status).toBe(422)
+  })
+})
+
+describe('подписка', () => {
+  it('два наложившихся продления складываются, оплаченный срок не пропадает', async () => {
+    const admin = await signIn('Админ', 'admin')
+    const owner = await signIn('Продавец', 'seller')
+    const { rows } = await pool.query<{ id: string }>(
+      `INSERT INTO shops (owner_id, name, slug, category_id, city, address, phone, description)
+       VALUES ($1, 'Гулистон', 'guliston', 1, 'Душанбе', 'Рудаки 1', '992900000000', 'о') RETURNING id`,
+      [owner.id],
+    )
+    const shopId = rows[0]?.id ?? ''
+    const results = await overlap(pool, (db) => createSellersRepository(db).setSubscription(shopId, admin.id, 30))
+    expect(results.map((r) => r.status)).toEqual(['fulfilled', 'fulfilled'])
+    const left = await pool.query(
+      'SELECT round(extract(epoch FROM max(ends_at) - now()) / 86400)::int AS days FROM subscriptions WHERE shop_id = $1',
+      [shopId],
+    )
+    expect(left.rows).toEqual([{ days: 60 }])
   })
 })

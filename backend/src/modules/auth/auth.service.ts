@@ -51,6 +51,19 @@ export function createAuthService(deps: {
     return stored.id
   }
 
+  async function sendNewCode(phone: string, purpose: CodePurpose) {
+    const code = String(randomInt(0, 1_000_000)).padStart(6, '0')
+    const txnId = randomUUID()
+    const codeId = await repository.saveCode({ phone, purpose, hash: hashCode(phone, code), txnId, ttlSeconds: CODE_TTL_SECONDS })
+    try {
+      const { msgId } = await deliver(phone, `Bozor.tj: ваш код ${code}. Никому его не сообщайте.`, txnId)
+      if (msgId) await repository.setMessageId(codeId, msgId)
+    } catch (error) {
+      await repository.deleteCode(codeId)
+      throw error
+    }
+  }
+
   return {
     // Ответ одинаковый, есть номер в базе или нет.
     async sendCode(phone: string, purpose: CodePurpose, ip: string): Promise<void> {
@@ -64,23 +77,21 @@ export function createAuthService(deps: {
       // Последним: отклонённые выше запросы общий потолок не расходуют.
       await limiter.consume('sms-total', smsDailyLimit, 24 * HOUR)
 
-      const exists = Boolean(await repository.findByPhone(phone))
-      if (purpose === 'register' && exists) {
+      // Сброс пароля: ответ не ждёт ни поиска номера, ни SMS, поэтому по времени ответа
+      // нельзя узнать, есть ли такой номер. Неудачная отправка только пишется в лог.
+      if (purpose === 'reset_password') {
+        void (async () => {
+          if (await repository.findByPhone(phone)) await sendNewCode(phone, purpose)
+        })().catch((error: unknown) =>
+          logger.error({ reason: error instanceof Error ? error.message : 'unknown' }, 'код сброса не отправлен'),
+        )
+        return
+      }
+      if (await repository.findByPhone(phone)) {
         await deliver(phone, 'Bozor.tj: этот номер уже зарегистрирован. Войдите или восстановите пароль.', randomUUID())
         return
       }
-      if (purpose === 'reset_password' && !exists) return
-
-      const code = String(randomInt(0, 1_000_000)).padStart(6, '0')
-      const txnId = randomUUID()
-      const codeId = await repository.saveCode({ phone, purpose, hash: hashCode(phone, code), txnId, ttlSeconds: CODE_TTL_SECONDS })
-      try {
-        const { msgId } = await deliver(phone, `Bozor.tj: ваш код ${code}. Никому его не сообщайте.`, txnId)
-        if (msgId) await repository.setMessageId(codeId, msgId)
-      } catch (error) {
-        await repository.deleteCode(codeId)
-        throw error
-      }
+      await sendNewCode(phone, purpose)
     },
 
     async register(input: { name: string; phone: string; password: string; code: string }) {

@@ -3,7 +3,7 @@ import { Redis } from 'ioredis'
 import type pg from 'pg'
 import { pino } from 'pino'
 import request from 'supertest'
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createApp } from '../src/app'
 import { createPool } from '../src/db/pool'
 import { createSessions, SESSION_SECONDS } from '../src/modules/auth/sessions'
@@ -20,6 +20,8 @@ let app: ReturnType<typeof createApp>
 let deps: Parameters<typeof createApp>[0]
 let sent: SmsMessage[] = []
 let smsFails = false
+// Пока обещание не выполнено, SMS «в пути».
+let smsDelay: Promise<void> | undefined
 
 beforeAll(async () => {
   const database = await createTestDatabase('bozor_test_auth')
@@ -41,6 +43,7 @@ beforeAll(async () => {
     trustProxy: '127.0.0.1, ::1',
     sms: {
       async send(message) {
+        await smsDelay
         if (smsFails) throw new Error('нет связи')
         sent.push(message)
         return { msgId: 'm1' }
@@ -56,6 +59,7 @@ afterAll(async () => {
 beforeEach(async () => {
   sent = []
   smsFails = false
+  smsDelay = undefined
   await redis.flushdb()
   await pool.query('TRUNCATE users, sms_codes RESTART IDENTITY CASCADE')
 })
@@ -72,7 +76,16 @@ const lastCode = () => sent.at(-1)?.text.match(/\d{6}/)?.[0] ?? ''
 const cookieOf = (response: request.Response) => String(response.headers['set-cookie']?.[0]).split(';')[0] as string
 const sendCode = async (phone = PHONE, purpose = 'register') => {
   await redis.del(`limit:sms-cooldown:${phone}`)
-  return post('/sms', { phone, purpose })
+  const before = sent.length
+  const response = await post('/sms', { phone, purpose })
+  // Код сброса уходит уже после ответа: дожидаемся его, если такой номер есть.
+  if (
+    purpose === 'reset_password' &&
+    response.status === 200 &&
+    (await pool.query('SELECT 1 FROM users WHERE phone = $1', [phone])).rowCount
+  )
+    await vi.waitFor(() => expect(sent.length).toBeGreaterThan(before))
+  return response
 }
 const register = async (phone = PHONE) => {
   await sendCode(phone)
@@ -271,6 +284,23 @@ describe('вход и выход', () => {
 
   it('выдуманная cookie не даёт входа', async () => {
     expect((await get('/auth/me', 'sid=fake')).status).toBe(401)
+  })
+})
+
+describe('сброс пароля не выдаёт, есть ли номер', () => {
+  it('ответ приходит, не дожидаясь SMS, и для своего номера, и для чужого', async () => {
+    await register()
+    sent = []
+    let deliver = () => {}
+    smsDelay = new Promise<void>((done) => (deliver = done))
+    for (const phone of [PHONE, '992900000777']) {
+      await redis.del(`limit:sms-cooldown:${phone}`)
+      expect((await post('/sms', { phone, purpose: 'reset_password' })).status).toBe(200)
+    }
+    expect(sent).toHaveLength(0)
+    deliver()
+    await vi.waitFor(() => expect(sent).toHaveLength(1))
+    expect(sent[0]?.phone).toBe(PHONE)
   })
 })
 

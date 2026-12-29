@@ -4,13 +4,13 @@ import type { Redis } from 'ioredis'
 export const SESSION_SECONDS = 30 * 24 * 60 * 60
 
 // В Redis лежит только хэш токена: по копии базы сессий войти нельзя.
-const digest = (token: string) => createHash('sha256').update(token).digest('hex')
+export const sessionId = (token: string) => createHash('sha256').update(token).digest('hex')
 
 export function createSessions(redis: Redis) {
   return {
     async create(userId: string): Promise<string> {
       const token = randomBytes(32).toString('base64url')
-      const id = digest(token)
+      const id = sessionId(token)
       await redis
         .multi()
         .set(`session:${id}`, userId, 'EX', SESSION_SECONDS)
@@ -20,13 +20,13 @@ export function createSessions(redis: Redis) {
       return token
     },
     async userId(token: string): Promise<string | null> {
-      const userId = await redis.getex(`session:${digest(token)}`, 'EX', SESSION_SECONDS)
+      const userId = await redis.getex(`session:${sessionId(token)}`, 'EX', SESSION_SECONDS)
       // Список сессий должен жить не меньше самих сессий, иначе смена пароля их не найдёт.
       if (userId) await redis.expire(`user-sessions:${userId}`, SESSION_SECONDS)
       return userId
     },
     async destroy(token: string): Promise<void> {
-      await redis.del(`session:${digest(token)}`)
+      await redis.del(`session:${sessionId(token)}`)
     },
     async destroyAll(userId: string): Promise<void> {
       const ids = await redis.smembers(`user-sessions:${userId}`)

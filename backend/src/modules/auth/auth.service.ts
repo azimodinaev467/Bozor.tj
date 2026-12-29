@@ -119,6 +119,7 @@ export function createAuthService(deps: {
       // Хозяин подтвердил номер: прежние неудачи больше не мешают ему войти.
       await limiter.reset(`login-pair:${ip}:${input.phone}`)
       await limiter.reset(`login-phone:${input.phone}`)
+      return user.id
     },
   }
 }

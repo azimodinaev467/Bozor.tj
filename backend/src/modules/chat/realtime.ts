@@ -7,10 +7,12 @@ import type pg from 'pg'
 import type { Logger } from 'pino'
 import { Server } from 'socket.io'
 import { createAuthRepository } from '../auth/auth.repository'
-import { createSessions } from '../auth/sessions'
+import { createSessions, sessionId } from '../auth/sessions'
 
 export interface Notifier {
   send(userIds: string[], toStaff: boolean, conversationId: string): void
+  // Отключает чат одной сессии (выход) или всех сессий человека (смена пароля, «выйти везде»).
+  disconnect(target: { token: string } | { userId: string }): void
 }
 
 // По сокету идёт только номер чата: сами сообщения браузер берёт из API, где доступ проверяется заново.
@@ -49,7 +51,7 @@ export function createRealtime(deps: { pool: pg.Pool; redis: Redis; corsOrigin: 
           const userId = typeof token === 'string' && token ? await sessions.userId(token) : null
           const user = userId ? await repository.findById(userId) : undefined
           if (!user || user.blocked) return next(new Error('unauthorized'))
-          void socket.join([`user:${user.id}`, ...(user.roles.includes('admin') ? ['staff'] : [])])
+          void socket.join([`user:${user.id}`, `session:${sessionId(token as string)}`, ...(user.roles.includes('admin') ? ['staff'] : [])])
           next()
         } catch (error) {
           deps.logger.warn({ err: error }, 'подключение к чату не удалось')
@@ -60,6 +62,11 @@ export function createRealtime(deps: { pool: pg.Pool; redis: Redis; corsOrigin: 
     send(userIds: string[], toStaff: boolean, conversationId: string): void {
       const rooms = [...userIds.map((id) => `user:${id}`), ...(toStaff ? ['staff'] : [])]
       io?.to(rooms).emit('chat', { conversationId })
+    },
+    // Через Redis-адаптер отключаются и соединения с другими копиями сервера.
+    disconnect(target: { token: string } | { userId: string }): void {
+      const room = 'token' in target ? `session:${sessionId(target.token)}` : `user:${target.userId}`
+      io?.in(room).disconnectSockets(true)
     },
     // Отключает всех, чтобы HTTP-сервер мог остановиться.
     close(): void {

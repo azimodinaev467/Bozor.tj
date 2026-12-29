@@ -128,6 +128,7 @@ export function createApp(deps: AppDeps) {
     smsDailyLimit: deps.smsDailyLimit,
   })
   const cookieName = deps.production ? '__Host-sid' : 'sid'
+  const realtime: Notifier = deps.realtime ?? { send: () => {}, disconnect: () => {} }
   const auth = requireAuth({ repository, sessions, cookieName })
   const health = deps.health ?? createHealthRepository(pool, redis)
 
@@ -152,11 +153,11 @@ export function createApp(deps: AppDeps) {
   app.use(requireSameOrigin(deps.corsOrigin))
   app.use(express.json({ limit: '100kb' }))
   app.use(cookieParser())
-  app.use('/api/v1/auth', authRoutes({ service, sessions, auth, cookieName, secureCookie: deps.production }))
+  app.use('/api/v1/auth', authRoutes({ service, sessions, auth, cookieName, secureCookie: deps.production, realtime }))
 
   const { orders, complaints, reviews, media, subscriptions, testPayments } = createOrderServices(deps)
   const money = createMoneyService(pool)
-  const chat = createChatService({ pool, media, limiter, notifier: deps.realtime ?? { send: () => {} } })
+  const chat = createChatService({ pool, media, limiter, notifier: realtime })
 
   // Всё под этими путями закрыто по роли, в том числе маршруты будущих этапов.
   const seller = Router()

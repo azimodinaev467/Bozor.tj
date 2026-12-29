@@ -1,6 +1,7 @@
 import { loginSchema, registerSchema, resetPasswordSchema, sendCodeSchema } from '@bozor/shared'
 import { type CookieOptions, type Response, Router, type RequestHandler } from 'express'
 import { RESEND_SECONDS, toUser, type AuthService } from './auth.service'
+import type { Notifier } from '../chat/realtime'
 import { sessionToken } from './auth.middleware'
 import { SESSION_SECONDS, type Sessions } from './sessions'
 
@@ -10,11 +11,17 @@ export function authRoutes(deps: {
   auth: RequestHandler
   cookieName: string
   secureCookie: boolean
+  realtime: Notifier
 }): Router {
   const { service, sessions, auth, cookieName } = deps
   const router = Router()
   const cookie: CookieOptions = { httpOnly: true, sameSite: 'lax', secure: deps.secureCookie, path: '/' }
   const signIn = (res: Response, token: string) => res.cookie(cookieName, token, { ...cookie, maxAge: SESSION_SECONDS * 1000 })
+
+  const end = async (token: string) => {
+    await sessions.destroy(token)
+    deps.realtime.disconnect({ token })
+  }
 
   router.use((_req, res, next) => {
     res.setHeader('Cache-Control', 'no-store')
@@ -33,16 +40,17 @@ export function authRoutes(deps: {
     const { phone, password } = loginSchema.parse(req.body)
     const { user, token } = await service.login(phone, password, req.ip ?? 'unknown')
     const previous = sessionToken(req, cookieName)
-    if (previous) await sessions.destroy(previous)
+    if (previous) await end(previous)
     signIn(res, token).json({ data: user })
   })
   router.post('/logout', async (req, res) => {
     const token = sessionToken(req, cookieName)
-    if (token) await sessions.destroy(token)
+    if (token) await end(token)
     res.clearCookie(cookieName, cookie).status(204).end()
   })
   router.post('/reset-password', async (req, res) => {
-    await service.resetPassword(resetPasswordSchema.parse(req.body), req.ip ?? 'unknown')
+    const userId = await service.resetPassword(resetPasswordSchema.parse(req.body), req.ip ?? 'unknown')
+    deps.realtime.disconnect({ userId })
     res.status(204).end()
   })
   router.get('/me', auth, (req, res) => {

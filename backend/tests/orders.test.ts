@@ -1399,6 +1399,11 @@ describe('мгновенные сообщения', () => {
       await vi.waitFor(() => expect(mine?.events).toEqual([{ conversationId: chat }]))
       expect(stranger?.events).toEqual([])
       expect(staff?.events).toEqual([])
+
+      // После выхода живой чат этой сессии отключается, остальные работают.
+      await request(server).post('/api/v1/auth/logout').set('Origin', ORIGIN).set('Cookie', buyer.cookie).expect(204)
+      await vi.waitFor(() => expect(mine?.socket.connected).toBe(false))
+      expect(shop?.socket.connected).toBe(true)
     } finally {
       for (const socket of sockets) socket.disconnect()
       realtime.close()

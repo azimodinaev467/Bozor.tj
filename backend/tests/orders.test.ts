@@ -89,7 +89,7 @@ beforeAll(async () => {
       },
     },
   }
-  app = createApp(deps)
+  app = createApp({ ...deps, trustProxy: '127.0.0.1, ::1' })
 })
 afterAll(async () => {
   await redis?.quit()
@@ -1410,5 +1410,84 @@ describe('мгновенные сообщения', () => {
       fresh.disconnect()
       await new Promise((resolve) => server.close(resolve))
     }
+  })
+})
+
+describe('удержание товара без оплаты', () => {
+  const stockOf = async (shop: Shop, qty: number) => pool.query('UPDATE products SET stock = $2 WHERE id = $1', [shop.product, qty])
+  const inCart = async (who: Person, shop: Shop, qty: number) => {
+    await pool.query(
+      'INSERT INTO cart_items (user_id, product_id, qty) VALUES ($1, $2, $3) ON CONFLICT (user_id, product_id) DO UPDATE SET qty = $3',
+      [who.id, shop.product, qty],
+    )
+  }
+  const buy = (who: Person, qty: number) => checkout(who, [[food, 'pickup']], Math.round(1010 * qty) / 100)
+  const from = (who: Person, address: string, qty: number) =>
+    post('/checkout', who, {
+      key: randomUUID(),
+      choices: [{ shopId: food.id, type: 'pickup' }],
+      contact,
+      expectedTotal: Math.round(1010 * qty) / 100,
+    }).set('X-Forwarded-For', address)
+  // Прошлые оформления одного покупателя: оплаченные или брошенные.
+  const past = (who: Person, status: 'paid' | 'expired', count: number, age: string) =>
+    pool.query(
+      `INSERT INTO checkouts (user_id, total, idempotency_key, status, expires_at, created_at)
+       SELECT $1, 1, gen_random_uuid(), $2, now(), now() - $4::interval FROM generate_series(1, $3)`,
+      [who.id, status, count, age],
+    )
+
+  it('новый покупатель держит не больше половины остатка и 10 штук, прежний резерв при отказе цел', async () => {
+    await stockOf(food, 12)
+    await inCart(buyer, food, 2)
+    await buy(buyer, 2).expect(201)
+    await inCart(buyer, food, 7)
+    const refused = await buy(buyer, 7).expect(422)
+    expect(refused.body.error.code).toBe('HOLD_LIMIT')
+    expect(await stock(food)).toBe(10)
+    await stockOf(food, 100)
+    await inCart(buyer, food, 11)
+    await buy(buyer, 11).expect(422)
+    await inCart(buyer, food, 10)
+    await buy(buyer, 10).expect(201)
+  })
+
+  it('тот, кто уже платил, берёт и весь остаток', async () => {
+    await past(buyer, 'paid', 1, '40 days')
+    await stockOf(food, 25)
+    await inCart(buyer, food, 25)
+    await buy(buyer, 25).expect(201)
+    expect(await stock(food)).toBe(0)
+  })
+
+  it('кто часто не платит, оформляет один раз в сутки', async () => {
+    await past(buyer, 'expired', 10, '2 days')
+    await inCart(buyer, food, 1)
+    await buy(buyer, 1).expect(201)
+    const refused = await buy(buyer, 1).expect(429)
+    expect(refused.body.error.message).toContain('одно оформление в сутки')
+  })
+
+  it('несколько новых аккаунтов с одного адреса не держат весь остаток', async () => {
+    await stockOf(food, 20)
+    const people = [buyer, other, await signIn(), await signIn()]
+    for (const person of people) await inCart(person, food, 7)
+    await from(people[0] as Person, '203.0.113.9', 7).expect(201)
+    await from(people[1] as Person, '203.0.113.9', 7).expect(201)
+    // Осталось 6, чужих с этого адреса держится 14 из 20: это и есть предел в 70%.
+    await inCart(people[2] as Person, food, 3)
+    await from(people[2] as Person, '203.0.113.9', 3).expect(429)
+    expect(await stock(food)).toBe(6)
+    // Покупатель с другого адреса не пострадал.
+    await from(people[2] as Person, '203.0.113.10', 3).expect(201)
+  })
+
+  it('с одного адреса не больше 30 неоплаченных за сутки, тому, кто платил, это не мешает', async () => {
+    await past(other, 'expired', 30, '1 hour')
+    await pool.query("UPDATE checkouts SET ip = '203.0.113.11'")
+    await inCart(buyer, food, 1)
+    await from(buyer, '203.0.113.11', 1).expect(429)
+    await past(buyer, 'paid', 1, '40 days')
+    await from(buyer, '203.0.113.11', 1).expect(201)
   })
 })

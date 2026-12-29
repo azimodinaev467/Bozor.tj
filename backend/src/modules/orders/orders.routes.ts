@@ -35,7 +35,7 @@ export function checkoutRoutes(service: OrdersService, testPayments: boolean): R
     res.json({ data: await service.preview(userId(req)) })
   })
   router.post('/', async (req, res) => {
-    res.status(201).json({ data: await service.createCheckout(userId(req), checkoutInputSchema.parse(req.body)) })
+    res.status(201).json({ data: await service.createCheckout(userId(req), checkoutInputSchema.parse(req.body), req.ip ?? 'unknown') })
   })
   router.get('/:id', async (req, res) => {
     res.json({ data: await service.payment(userId(req), id(req)) })

@@ -2,7 +2,6 @@ import {
   CONFIRM_HOURS,
   DELIVERY_DAYS,
   RESERVE_MINUTES,
-  UNPAID_PER_DAY,
   type AdminOrder,
   type BuyerOrder,
   type CheckoutInput,
@@ -30,6 +29,7 @@ import {
   type OrderRow,
   type OrdersRepository,
 } from './orders.repository'
+import { assertMayHold } from './hold-limits'
 import type { Receipts } from './receipts'
 import { recordSale } from '../money/money'
 import { toMedia } from '../uploads/media'
@@ -320,7 +320,7 @@ export function createOrdersService(deps: {
       }
     },
 
-    async createCheckout(userId: string, input: CheckoutInput): Promise<Payment> {
+    async createCheckout(userId: string, input: CheckoutInput, ip: string): Promise<Payment> {
       provider()
       await limiter.consume(`checkout:${userId}`, 30, 60 * 60)
       const created = await withTransaction(pool, async (client) => {
@@ -331,14 +331,6 @@ export function createOrdersService(deps: {
           [userId, input.key],
         )
         if (same.rows[0]) return { id: same.rows[0].id, cents: toCents(same.rows[0].total) }
-        // Без этого можно бесконечно держать весь остаток магазина, ничего не оплачивая.
-        const unpaid = await client.query<{ count: number }>(
-          `SELECT count(*)::int AS count FROM checkouts
-           WHERE user_id = $1 AND status IN ('pending', 'expired') AND created_at > now() - interval '24 hours'`,
-          [userId],
-        )
-        if ((unpaid.rows[0]?.count ?? 0) >= UNPAID_PER_DAY)
-          throw new AppError(429, 'TOO_MANY_UNPAID', 'Слишком много неоплаченных заказов за сутки. Попробуйте завтра')
         // Прежний неоплаченный заказ заменяется новым, чтобы товар не резервировался дважды.
         const old = await client.query<{ id: string }>(
           "SELECT id FROM checkouts WHERE user_id = $1 AND status = 'pending' ORDER BY id FOR UPDATE",
@@ -350,6 +342,8 @@ export function createOrdersService(deps: {
         if (!lines.length) throw new AppError(422, 'EMPTY_CART', 'Корзина пуста')
         const lacking = lines.find(short)
         if (lacking) throw outOfStock(lacking)
+        // Отказ откатывает и снятие прежнего резерва: он остаётся как был.
+        await assertMayHold(client, userId, ip, lines)
         const shopIds = [...new Set(lines.map((line) => line.shopId))]
         const options = await deliveryOptions(client, shopIds)
         const orders = shopIds.map((shopId) => {
@@ -371,9 +365,9 @@ export function createOrdersService(deps: {
           throw new AppError(409, 'PRICE_CHANGED', 'Цены или доставка изменились. Проверьте сумму и нажмите ещё раз')
 
         const checkout = await client.query<{ id: string }>(
-          `INSERT INTO checkouts (user_id, total, idempotency_key, expires_at)
-           VALUES ($1, $2, $3, now() + make_interval(mins => $4)) RETURNING id`,
-          [userId, money(total), input.key, RESERVE_MINUTES],
+          `INSERT INTO checkouts (user_id, total, idempotency_key, expires_at, ip)
+           VALUES ($1, $2, $3, now() + make_interval(mins => $4), $5) RETURNING id`,
+          [userId, money(total), input.key, RESERVE_MINUTES, ip],
         )
         const checkoutId = checkout.rows[0]?.id as string
         for (const order of orders) {

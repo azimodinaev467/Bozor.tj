@@ -17,9 +17,14 @@ return 0
 export function createRateLimiter(redis: Redis) {
   return {
     // cost — сколько израсходовать за раз: например, число загружаемых байт.
-    async consume(key: string, limit: number, windowSeconds: number, cost = 1): Promise<void> {
+    async consume(key: string, limit: number, windowSeconds: number, cost = 1): Promise<number> {
       const [count, ttl] = (await redis.eval(INCREMENT, 1, `limit:${key}`, windowSeconds * 1000, cost)) as [number, number]
       if (count > limit) throw new TooManyRequestsError(Math.ceil(ttl / 1000))
+      return count
+    },
+    // Сколько уже израсходовано, ничего не добавляя.
+    async used(key: string): Promise<number> {
+      return Number(await redis.get(`limit:${key}`))
     },
     // То же, что consume, но отказ возвращается значением: вызывающий сам решает, что делать дальше.
     async allow(key: string, limit: number, windowSeconds: number): Promise<boolean> {

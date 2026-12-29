@@ -51,7 +51,14 @@ const phoneInPassword = { path: ['password'], message: WEAK }
 export const nameSchema = z.string().trim().min(1, 'Введите имя').max(100, 'Слишком длинное имя')
 export const smsCodeSchema = z.string().regex(/^\d{6}$/, 'Код из 6 цифр')
 
-export const sendCodeSchema = z.object({ phone: phoneInputSchema, purpose: z.enum(['register', 'reset_password']) })
+export const botChallengeSchema = z.object({ challenge: z.string(), bits: z.number().int() })
+// challenge и nonce — решённая браузером задача против ботов.
+export const sendCodeSchema = z.object({
+  phone: phoneInputSchema,
+  purpose: z.enum(['register', 'reset_password']),
+  challenge: z.string().max(200).default(''),
+  nonce: z.string().max(20).default(''),
+})
 export const registerSchema = z
   .object({ name: nameSchema, phone: phoneInputSchema, password: passwordSchema, code: smsCodeSchema })
   .refine(withoutPhone, phoneInPassword)

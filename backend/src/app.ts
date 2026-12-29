@@ -14,6 +14,7 @@ import { createAuthRepository } from './modules/auth/auth.repository'
 import { authRoutes } from './modules/auth/auth.routes'
 import { createAlerts } from './modules/alerts/alerts'
 import { createAuthService } from './modules/auth/auth.service'
+import { createBotCheck } from './modules/auth/bot-check'
 import { createDevices } from './modules/auth/devices'
 import { createLoginSteps } from './modules/auth/login-steps'
 import { createSessions } from './modules/auth/sessions'
@@ -79,6 +80,8 @@ export interface AppDeps {
   freeBytes?: () => Promise<number>
   trustProxy?: string
   smsDailyLimit?: number
+  // Сложность задачи перед отправкой SMS; 0 выключает проверку.
+  smsPowBits?: number
   testPayments?: boolean
   health?: HealthRepository
   push?: PushSender | null
@@ -126,7 +129,9 @@ export function createApp(deps: AppDeps) {
   const sellersService = createSellersService({ repository: sellers, logos: images, limiter })
   const products = createProductsRepository(pool)
   const productsService = createProductsService({ repository: products, images, limiter, categoryExists: sellers.categoryExists })
+  const alerts = createAlerts({ pool, redis, logger })
   const service = createAuthService({
+    alerts,
     repository,
     sessions,
     logger,
@@ -167,6 +172,7 @@ export function createApp(deps: AppDeps) {
     '/api/v1/auth',
     authRoutes({
       service,
+      botCheck: createBotCheck({ redis, secret: deps.codeSecret, bits: deps.smsPowBits ?? 16 }),
       sessions,
       auth,
       cookieName,
@@ -187,7 +193,7 @@ export function createApp(deps: AppDeps) {
   seller.use('/balance', sellerBalanceRoutes(money))
   const gate = createUploadGate({
     limiter,
-    alerts: createAlerts({ pool, redis, logger }),
+    alerts,
     free: deps.freeBytes ?? (() => freeBytes(deps.uploadDir)),
     minFreeBytes: (deps.uploadMinFreeMb ?? 2048) * 1024 * 1024,
   })

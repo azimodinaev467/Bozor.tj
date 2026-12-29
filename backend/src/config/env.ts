@@ -25,6 +25,8 @@ const envSchema = z
     TRUST_PROXY: optional.transform((value) => value ?? '127.0.0.1, ::1'),
     // Потолок SMS с кодами в сутки на весь сайт: защита баланса OsonSMS.
     SMS_DAILY_LIMIT: optional.transform((value) => Number(value ?? 1000)).pipe(z.number().int().positive()),
+    // Сколько нулевых бит должен подобрать браузер перед отправкой SMS.
+    SMS_POW_BITS: optional.transform((value) => Number(value ?? 16)).pipe(z.number().int().min(8).max(24)),
     UPLOAD_DIR: optional.transform((value) => value ?? 'uploads'),
     // Когда свободного места меньше, фото и видео не принимаются.
     UPLOAD_MIN_FREE_MB: optional.transform((value) => Number(value ?? 2048)).pipe(z.number().int().nonnegative()),

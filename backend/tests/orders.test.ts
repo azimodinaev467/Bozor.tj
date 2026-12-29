@@ -83,6 +83,7 @@ beforeAll(async () => {
     codeSecret: 'test-secret-test-secret-test-secret',
     production: false,
     testPayments: true,
+    smsPowBits: 0,
     push,
     sms: {
       send: async ({ phone, text }) => {

@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto'
 import { loginCodeSchema, loginSchema, registerSchema, resetPasswordSchema, sendCodeSchema } from '@bozor/shared'
 import { type CookieOptions, type Request, type Response, Router, type RequestHandler } from 'express'
 import { CODE_TTL_SECONDS, RESEND_SECONDS, toUser, type AuthService, type Visitor } from './auth.service'
+import type { BotCheck } from './bot-check'
 import { DEVICE_SECONDS } from './devices'
 import type { Notifier } from '../chat/realtime'
 import { sessionToken } from './auth.middleware'
@@ -9,6 +10,7 @@ import { SESSION_SECONDS, type Sessions } from './sessions'
 
 export function authRoutes(deps: {
   service: AuthService
+  botCheck: BotCheck
   sessions: Sessions
   auth: RequestHandler
   cookieName: string
@@ -52,8 +54,12 @@ export function authRoutes(deps: {
     res.setHeader('Cache-Control', 'no-store')
     next()
   })
+  router.post('/sms/challenge', (_req, res) => {
+    res.json({ data: deps.botCheck.issue() })
+  })
   router.post('/sms', async (req, res) => {
-    const { phone, purpose } = sendCodeSchema.parse(req.body)
+    const { phone, purpose, challenge, nonce } = sendCodeSchema.parse(req.body)
+    await deps.botCheck.verify(challenge, nonce)
     await service.sendCode(phone, purpose, visitor(req, res))
     res.json({ data: { retryAfter: RESEND_SECONDS } })
   })

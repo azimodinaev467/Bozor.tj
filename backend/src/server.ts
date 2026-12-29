@@ -41,6 +41,7 @@ const deps = {
   production: env.NODE_ENV === 'production',
   trustProxy: env.TRUST_PROXY,
   smsDailyLimit: env.SMS_DAILY_LIMIT,
+  smsPowBits: env.SMS_POW_BITS,
   testPayments: env.TEST_PAYMENTS,
   uploadDir: resolve(env.UPLOAD_DIR),
   uploadMinFreeMb: env.UPLOAD_MIN_FREE_MB,

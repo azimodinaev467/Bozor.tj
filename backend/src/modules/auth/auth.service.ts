@@ -2,8 +2,9 @@ import { createHmac, randomInt, randomUUID, timingSafeEqual } from 'node:crypto'
 import type { User } from '@bozor/shared'
 import { hash, verify } from '@node-rs/argon2'
 import type { Logger } from 'pino'
-import { AppError } from '../../errors/app-error'
+import { AppError, TooManyRequestsError } from '../../errors/app-error'
 import type { RateLimiter } from '../../http/rate-limit'
+import type { Alerts } from '../alerts/alerts'
 import type { SmsSender } from '../sms/sms.sender'
 import { logoUrl } from '../uploads/images'
 import type { AuthRepository, CodePurpose, UserRecord } from './auth.repository'
@@ -16,6 +17,11 @@ export const CODE_ATTEMPTS = 5
 export const RESEND_SECONDS = 60
 
 const HOUR = 60 * 60
+const DAY = 24 * HOUR
+// Регистрация новых номеров получает не больше этой доли суточного лимита SMS:
+// остальное остаётся для входа и восстановления тех, кто уже зарегистрирован.
+const NEW_NUMBERS_SHARE = 0.7
+const ALERT_AT = 0.7
 const LOGIN_WINDOW = 15 * 60
 
 const badCredentials = () => new AppError(401, 'BAD_CREDENTIALS', 'Неверный телефон или пароль')
@@ -40,11 +46,19 @@ export function createAuthService(deps: {
   codeSecret: string
   logger: Logger
   smsDailyLimit?: number
+  alerts: Alerts
 }) {
   const { repository, sessions, limiter, devices, steps, sms, codeSecret, logger, smsDailyLimit = 1000 } = deps
   const hashCode = (phone: string, code: string) => createHmac('sha256', codeSecret).update(`${phone}:${code}`).digest('hex')
   // Чтобы по времени ответа нельзя было узнать, есть ли такой номер.
   const dummyHash = hash(randomUUID())
+
+  // Списывается только тогда, когда SMS действительно уходит.
+  async function spendSms(who: 'new' | 'registered') {
+    if (who === 'new') await limiter.consume('sms-new', Math.floor(smsDailyLimit * NEW_NUMBERS_SHARE), DAY)
+    const used = await limiter.consume('sms-total', smsDailyLimit, DAY)
+    if (used >= smsDailyLimit * ALERT_AT) await deps.alerts.raise('sms', `Израсходовано ${used} из ${smsDailyLimit} SMS с кодами за сутки.`)
+  }
 
   async function deliver(phone: string, text: string, txnId: string, cooldown = `sms-cooldown:${phone}`) {
     try {
@@ -103,8 +117,11 @@ export function createAuthService(deps: {
       !user.blocked &&
       (await limiter.allow(`sms-stepup-cooldown:${phone}`, 1, RESEND_SECONDS)) &&
       (await limiter.allow(`sms-stepup:${phone}`, 5, HOUR)) &&
-      (await limiter.allow(`sms-stepup-day:${phone}`, 10, 24 * HOUR)) &&
-      (await limiter.allow('sms-total', smsDailyLimit, 24 * HOUR))
+      (await limiter.allow(`sms-stepup-day:${phone}`, 10, DAY)) &&
+      (await spendSms('registered').then(
+        () => true,
+        () => false,
+      ))
     if (send) {
       const code = newCode()
       await steps.put(flow, { phone, userId: user.id, hash: hashCode(phone, code) })
@@ -123,7 +140,7 @@ export function createAuthService(deps: {
         const cooldown = `sms-device-cooldown:${phone}`
         await limiter.consume(cooldown, 1, RESEND_SECONDS)
         await limiter.consume(`sms-device:${phone}`, 5, HOUR)
-        await limiter.consume('sms-total', smsDailyLimit, 24 * HOUR)
+        await spendSms('registered')
         void sendNewCode(phone, purpose, flow, cooldown).catch(logFailure('код сброса не отправлен'))
         return
       }
@@ -133,18 +150,21 @@ export function createAuthService(deps: {
       await limiter.consume(`sms-cooldown:${phone}`, 1, RESEND_SECONDS)
       // Общие на номер: чтобы с многих адресов нельзя было засыпать человека SMS.
       await limiter.consume(`sms-hour:${phone}`, 10, HOUR)
-      await limiter.consume(`sms-day:${phone}`, 20, 24 * HOUR)
-      // Последним: отклонённые выше запросы общий потолок не расходуют.
-      await limiter.consume('sms-total', smsDailyLimit, 24 * HOUR)
+      await limiter.consume(`sms-day:${phone}`, 20, DAY)
 
       // Сброс пароля: ответ не ждёт ни поиска номера, ни SMS, поэтому по времени ответа
       // нельзя узнать, есть ли такой номер. Неудачная отправка только пишется в лог.
       if (purpose === 'reset_password') {
+        // Отказ по общему лимиту одинаков для любого номера, а расходуется он, только если SMS уходит.
+        if ((await limiter.used('sms-total')) >= smsDailyLimit) throw new TooManyRequestsError(HOUR)
         void (async () => {
-          if (await repository.findByPhone(phone)) await sendNewCode(phone, purpose, flow)
+          if (!(await repository.findByPhone(phone))) return
+          await spendSms('registered')
+          await sendNewCode(phone, purpose, flow)
         })().catch(logFailure('код сброса не отправлен'))
         return
       }
+      await spendSms('new')
       if (await repository.findByPhone(phone)) {
         await deliver(phone, 'Bozor.tj: этот номер уже зарегистрирован. Войдите или восстановите пароль.', randomUUID())
         return

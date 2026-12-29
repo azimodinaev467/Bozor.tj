@@ -1,4 +1,5 @@
 import { userSchema } from '@bozor/shared'
+import { createHash } from 'node:crypto'
 import { Redis } from 'ioredis'
 import type pg from 'pg'
 import { pino } from 'pino'
@@ -41,6 +42,7 @@ beforeAll(async () => {
     production: false,
     uploadDir: 'uploads-test',
     trustProxy: '127.0.0.1, ::1',
+    smsPowBits: 0,
     sms: {
       async send(message) {
         await smsDelay
@@ -205,16 +207,31 @@ describe('лимиты SMS', () => {
     expect((await sendCode('992900000999')).status).toBe(429)
   })
 
-  it('общий потолок SMS в сутки на весь сайт', async () => {
-    const small = createApp({ ...deps, smsDailyLimit: 2 })
-    const ask = (n: number) =>
-      request(small)
-        .post('/api/v1/auth/sms')
-        .set('Origin', ORIGIN)
-        .send({ phone: `99290000050${n}`, purpose: 'register' })
-    expect((await ask(1)).status).toBe(200)
-    expect((await ask(2)).status).toBe(200)
-    expect((await ask(3)).status).toBe(429)
+  it('новые номера получают не больше 70% суточных SMS, остальное остаётся своим; админ предупреждён', async () => {
+    await register()
+    const admin = await register('992900000002')
+    await pool.query("INSERT INTO user_roles (user_id, role) VALUES ($1, 'admin')", [admin.id])
+    await redis.flushdb()
+    const small = createApp({ ...deps, smsDailyLimit: 10 })
+    const ask = (phone: string, purpose: string, n: number) =>
+      request(small).post('/api/v1/auth/sms').set('Origin', ORIGIN).set('X-Forwarded-For', `203.0.113.${n}`).send({ phone, purpose })
+    for (let i = 0; i < 7; i++) expect((await ask(`99290000050${i}`, 'register', i)).status).toBe(200)
+    expect((await ask('992900000509', 'register', 9)).status).toBe(429)
+    const told = await pool.query("SELECT user_id FROM notifications WHERE type = 'admin.alert'")
+    expect(told.rows).toEqual([{ user_id: admin.id }])
+
+    // Запросы сброса на чужие номера не тратят лимит: SMS по ним не уходит.
+    for (let i = 0; i < 8; i++) expect((await ask(`99290000070${i}`, 'reset_password', 20 + i)).status).toBe(200)
+    sent = []
+    expect((await ask(PHONE, 'reset_password', 40)).status).toBe(200)
+    await vi.waitFor(() => expect(sent).toHaveLength(1))
+  })
+
+  it('коды уходят только на таджикские номера', async () => {
+    sent = []
+    for (const phone of ['+7 900 000-00-00', '+1 202 555 0100', '00998901234567'])
+      expect((await post('/sms', { phone, purpose: 'register' })).status, phone).toBe(422)
+    expect(sent).toHaveLength(0)
   })
 
   it('если SMS не ушёл, код удаляется и можно повторить сразу', async () => {
@@ -552,5 +569,38 @@ describe('чужие попытки не закрывают вход хозяи�
     expect((await pool.query('SELECT 1 FROM user_devices')).rowCount).toBe(0)
     await flood()
     expect((await post('/login', { phone: PHONE, password: PASSWORD }, device)).status).toBe(202)
+  })
+})
+
+describe('проверка от ботов перед SMS', () => {
+  const guarded = () => createApp({ ...deps, smsPowBits: 8 })
+  const call = (app: ReturnType<typeof createApp>, path: string, body: object) =>
+    request(app).post(`/api/v1/auth${path}`).set('Origin', ORIGIN).send(body)
+  const solve = (challenge: string, ok = true) => {
+    for (let nonce = 0; ; nonce++) {
+      const first = createHash('sha256').update(`${challenge}:${nonce}`).digest()[0]
+      if ((first === 0) === ok) return String(nonce)
+    }
+  }
+
+  it('без решённой задачи SMS не уходит; решение действует один раз', async () => {
+    const app = guarded()
+    const { challenge } = (await call(app, '/sms/challenge', {})).body.data as { challenge: string }
+    const body = { phone: PHONE, purpose: 'register' }
+    const [expires, random] = challenge.split('.')
+    for (const wrong of [
+      {},
+      { challenge, nonce: solve(challenge, false) },
+      { challenge: `${expires}.${random}.fake`, nonce: '1' },
+      { challenge: challenge.replace(/^\d+/, '1'), nonce: '1' },
+    ])
+      expect((await call(app, '/sms', { ...body, ...wrong })).body.error.code).toBe('BOT_CHECK')
+    expect(sent).toHaveLength(0)
+
+    const nonce = solve(challenge)
+    expect((await call(app, '/sms', { ...body, challenge, nonce })).status).toBe(200)
+    await redis.del(`limit:sms-cooldown:${PHONE}`)
+    expect((await call(app, '/sms', { ...body, challenge, nonce })).status).toBe(403)
+    expect(sent).toHaveLength(1)
   })
 })

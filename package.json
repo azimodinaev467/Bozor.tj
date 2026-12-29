@@ -54,5 +54,8 @@
   },
   "simple-git-hooks": {
     "pre-commit": "npm run check"
+  },
+  "overrides": {
+    "postcss": "^8.5.23"
   }
 }

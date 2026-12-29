@@ -56,6 +56,9 @@ export const registerSchema = z
   .object({ name: nameSchema, phone: phoneInputSchema, password: passwordSchema, code: smsCodeSchema })
   .refine(withoutPhone, phoneInPassword)
 export const loginSchema = z.object({ phone: phoneInputSchema, password: z.string().min(1, 'Введите пароль').max(128) })
+// Второй шаг входа, когда по номеру было слишком много попыток.
+export const loginCodeSchema = z.object({ code: smsCodeSchema })
+export const loginStepSchema = z.object({ step: z.literal('code') })
 export const resetPasswordSchema = z
   .object({ phone: phoneInputSchema, password: passwordSchema, code: smsCodeSchema })
   .refine(withoutPhone, phoneInPassword)

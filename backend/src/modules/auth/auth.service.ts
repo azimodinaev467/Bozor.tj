@@ -7,7 +7,9 @@ import type { RateLimiter } from '../../http/rate-limit'
 import type { SmsSender } from '../sms/sms.sender'
 import { logoUrl } from '../uploads/images'
 import type { AuthRepository, CodePurpose, UserRecord } from './auth.repository'
-import type { Sessions } from './sessions'
+import type { Devices } from './devices'
+import type { LoginSteps } from './login-steps'
+import { sessionId, type Sessions } from './sessions'
 
 export const CODE_TTL_SECONDS = 5 * 60
 export const CODE_ATTEMPTS = 5
@@ -19,44 +21,65 @@ const LOGIN_WINDOW = 15 * 60
 const badCredentials = () => new AppError(401, 'BAD_CREDENTIALS', 'Неверный телефон или пароль')
 const badCode = () => new AppError(400, 'BAD_CODE', 'Код неверный или устарел. Запросите новый')
 
+// Кто спрашивает: адрес, знакомое ли это устройство и метка этого браузера для кодов.
+export interface Visitor {
+  ip: string
+  device?: string
+  flow: string
+}
+
 export const toUser = ({ id, name, phone, avatar, roles }: UserRecord): User => ({ id, name, phone, avatar: logoUrl(avatar), roles })
 
 export function createAuthService(deps: {
   repository: AuthRepository
   sessions: Sessions
   limiter: RateLimiter
+  devices: Devices
+  steps: LoginSteps
   sms: SmsSender
   codeSecret: string
   logger: Logger
   smsDailyLimit?: number
 }) {
-  const { repository, sessions, limiter, sms, codeSecret, logger, smsDailyLimit = 1000 } = deps
+  const { repository, sessions, limiter, devices, steps, sms, codeSecret, logger, smsDailyLimit = 1000 } = deps
   const hashCode = (phone: string, code: string) => createHmac('sha256', codeSecret).update(`${phone}:${code}`).digest('hex')
   // Чтобы по времени ответа нельзя было узнать, есть ли такой номер.
   const dummyHash = hash(randomUUID())
 
-  async function deliver(phone: string, text: string, txnId: string) {
+  async function deliver(phone: string, text: string, txnId: string, cooldown = `sms-cooldown:${phone}`) {
     try {
       return await sms.send({ phone, text, txnId })
     } catch (error) {
       logger.error({ reason: error instanceof Error ? error.message : 'unknown' }, 'SMS не отправлен')
-      await limiter.reset(`sms-cooldown:${phone}`)
+      await limiter.reset(cooldown)
       throw new AppError(502, 'SMS_FAILED', 'Не удалось отправить SMS. Повторите позже')
     }
   }
 
-  async function checkCode(phone: string, purpose: CodePurpose, code: string): Promise<string> {
-    const stored = await repository.takeAttempt(phone, purpose, CODE_ATTEMPTS)
+  async function checkCode(phone: string, purpose: CodePurpose, code: string, flow: string): Promise<string> {
+    const stored = await repository.takeAttempt(phone, purpose, sessionId(flow), CODE_ATTEMPTS)
     if (!stored || !timingSafeEqual(Buffer.from(stored.hash), Buffer.from(hashCode(phone, code)))) throw badCode()
     return stored.id
   }
 
-  async function sendNewCode(phone: string, purpose: CodePurpose) {
-    const code = String(randomInt(0, 1_000_000)).padStart(6, '0')
+  const newCode = () => String(randomInt(0, 1_000_000)).padStart(6, '0')
+  const codeText = (code: string) => `Bozor.tj: ваш код ${code}. Никому его не сообщайте.`
+  const logFailure = (message: string) => (error: unknown) =>
+    logger.error({ reason: error instanceof Error ? error.message : 'unknown' }, message)
+
+  async function sendNewCode(phone: string, purpose: CodePurpose, flow: string, cooldown?: string) {
+    const code = newCode()
     const txnId = randomUUID()
-    const codeId = await repository.saveCode({ phone, purpose, hash: hashCode(phone, code), txnId, ttlSeconds: CODE_TTL_SECONDS })
+    const codeId = await repository.saveCode({
+      phone,
+      purpose,
+      hash: hashCode(phone, code),
+      txnId,
+      ttlSeconds: CODE_TTL_SECONDS,
+      requester: sessionId(flow),
+    })
     try {
-      const { msgId } = await deliver(phone, `Bozor.tj: ваш код ${code}. Никому его не сообщайте.`, txnId)
+      const { msgId } = await deliver(phone, codeText(code), txnId, cooldown)
       if (msgId) await repository.setMessageId(codeId, msgId)
     } catch (error) {
       await repository.deleteCode(codeId)
@@ -64,9 +87,46 @@ export function createAuthService(deps: {
     }
   }
 
+  // Вход выполнен: сессия и знакомое устройство на следующий раз.
+  const signIn = async (user: UserRecord, device?: string) => ({
+    user: toUser(user),
+    token: await sessions.create(user.id),
+    device: await devices.remember(user.id, device),
+  })
+
+  // Лимиты номера исчерпаны, а это незнакомое устройство. Ответ один и тот же, верен пароль или нет,
+  // поэтому подбирать пароль это не помогает. SMS уходит только при верном пароле.
+  async function stepUp(phone: string, user: UserRecord | undefined, passwordOk: boolean, flow: string) {
+    const send =
+      user &&
+      passwordOk &&
+      !user.blocked &&
+      (await limiter.allow(`sms-stepup-cooldown:${phone}`, 1, RESEND_SECONDS)) &&
+      (await limiter.allow(`sms-stepup:${phone}`, 5, HOUR)) &&
+      (await limiter.allow(`sms-stepup-day:${phone}`, 10, 24 * HOUR)) &&
+      (await limiter.allow('sms-total', smsDailyLimit, 24 * HOUR))
+    if (send) {
+      const code = newCode()
+      await steps.put(flow, { phone, userId: user.id, hash: hashCode(phone, code) })
+      void deliver(phone, codeText(code), randomUUID(), `sms-stepup-cooldown:${phone}`).catch(logFailure('код входа не отправлен'))
+    } else if (!(await steps.has(flow, phone))) {
+      await steps.put(flow, { phone, userId: '', hash: hashCode(phone, newCode()) })
+    }
+    return { step: 'code' as const }
+  }
+
   return {
     // Ответ одинаковый, есть номер в базе или нет.
-    async sendCode(phone: string, purpose: CodePurpose, ip: string): Promise<void> {
+    async sendCode(phone: string, purpose: CodePurpose, { ip, device, flow }: Visitor): Promise<void> {
+      // Хозяин со своего устройства восстанавливает пароль, даже если лимиты номера израсходовал кто-то другой.
+      if (purpose === 'reset_password' && device && (await devices.knows(device, phone))) {
+        const cooldown = `sms-device-cooldown:${phone}`
+        await limiter.consume(cooldown, 1, RESEND_SECONDS)
+        await limiter.consume(`sms-device:${phone}`, 5, HOUR)
+        await limiter.consume('sms-total', smsDailyLimit, 24 * HOUR)
+        void sendNewCode(phone, purpose, flow, cooldown).catch(logFailure('код сброса не отправлен'))
+        return
+      }
       // Сначала то, что привязано к адресу: отклонённый здесь не расходует лимиты самого номера.
       await limiter.consume(`sms-ip:${ip}`, 20, HOUR)
       await limiter.consume(`sms-pair:${ip}:${phone}`, 5, HOUR)
@@ -81,21 +141,19 @@ export function createAuthService(deps: {
       // нельзя узнать, есть ли такой номер. Неудачная отправка только пишется в лог.
       if (purpose === 'reset_password') {
         void (async () => {
-          if (await repository.findByPhone(phone)) await sendNewCode(phone, purpose)
-        })().catch((error: unknown) =>
-          logger.error({ reason: error instanceof Error ? error.message : 'unknown' }, 'код сброса не отправлен'),
-        )
+          if (await repository.findByPhone(phone)) await sendNewCode(phone, purpose, flow)
+        })().catch(logFailure('код сброса не отправлен'))
         return
       }
       if (await repository.findByPhone(phone)) {
         await deliver(phone, 'Bozor.tj: этот номер уже зарегистрирован. Войдите или восстановите пароль.', randomUUID())
         return
       }
-      await sendNewCode(phone, purpose)
+      await sendNewCode(phone, purpose, flow)
     },
 
-    async register(input: { name: string; phone: string; password: string; code: string }) {
-      const codeId = await checkCode(input.phone, 'register', input.code)
+    async register(input: { name: string; phone: string; password: string; code: string }, { device, flow }: Visitor) {
+      const codeId = await checkCode(input.phone, 'register', input.code, flow)
       const userId = await repository.createBuyer(codeId, {
         name: input.name,
         phone: input.phone,
@@ -103,34 +161,62 @@ export function createAuthService(deps: {
       })
       const user = userId ? await repository.findById(userId) : undefined
       if (!user) throw badCode()
-      return { user: toUser(user), token: await sessions.create(user.id) }
+      return signIn(user, device)
     },
 
-    async login(phone: string, password: string, ip: string) {
-      await limiter.consume(`login-ip:${ip}`, 100, LOGIN_WINDOW)
-      // 10 неудач с одного адреса не закрывают вход хозяину номера с другого.
-      await limiter.consume(`login-pair:${ip}:${phone}`, 10, LOGIN_WINDOW)
-      // Общий лимит на номер: подбирать пароль с многих адресов тоже нельзя.
-      await limiter.consume(`login-phone:${phone}`, 50, LOGIN_WINDOW)
+    async login(phone: string, password: string, { ip, device, flow }: Visitor) {
+      // Знакомое устройство считается отдельно: чужие попытки его не закрывают.
+      const known = Boolean(device) && (await devices.knows(device as string, phone))
+      let limited = false
+      if (known) {
+        await limiter.consume(`login-device:${sessionId(device as string)}:${phone}`, 10, LOGIN_WINDOW)
+      } else {
+        await limiter.consume(`login-ip:${ip}`, 100, LOGIN_WINDOW)
+        // 10 неудач с адреса на номер и 50 на номер со всех адресов. Дальше одного пароля мало.
+        limited = !(
+          (await limiter.allow(`login-pair:${ip}:${phone}`, 10, LOGIN_WINDOW)) &&
+          (await limiter.allow(`login-phone:${phone}`, 50, LOGIN_WINDOW))
+        )
+      }
       const user = await repository.findByPhone(phone)
       const matches = await verify(user?.passwordHash ?? (await dummyHash), password)
+      if (limited) return stepUp(phone, user, matches, flow)
       if (!user || !matches) throw badCredentials()
       if (user.blocked) throw new AppError(403, 'BLOCKED', 'Аккаунт заблокирован. Напишите в поддержку')
-      await limiter.refund(`login-ip:${ip}`)
-      await limiter.reset(`login-pair:${ip}:${phone}`)
-      await limiter.refund(`login-phone:${phone}`)
-      return { user: toUser(user), token: await sessions.create(user.id) }
+      if (known) {
+        await limiter.reset(`login-device:${sessionId(device as string)}:${phone}`)
+      } else {
+        await limiter.refund(`login-ip:${ip}`)
+        await limiter.reset(`login-pair:${ip}:${phone}`)
+        await limiter.refund(`login-phone:${phone}`)
+      }
+      return signIn(user, device)
     },
 
-    async resetPassword(input: { phone: string; password: string; code: string }, ip: string) {
-      const codeId = await checkCode(input.phone, 'reset_password', input.code)
+    async loginByCode(code: string, { device, flow }: Visitor) {
+      const step = await steps.attempt(flow)
+      const badStep = () => new AppError(400, 'BAD_CODE', 'Код неверный или устарел. Войдите ещё раз')
+      if (!step || step.attempts > CODE_ATTEMPTS) throw badStep()
+      const user = step.userId ? await repository.findById(step.userId) : undefined
+      const expected = Buffer.from(step.hash)
+      const given = Buffer.from(user ? hashCode(user.phone, code) : hashCode('', code))
+      if (!user || user.blocked || !timingSafeEqual(expected, given) || !(await steps.finish(flow))) throw badStep()
+      return signIn(user, device)
+    },
+
+    forgetDevices: (userId: string) => devices.forget(userId),
+
+    async resetPassword(input: { phone: string; password: string; code: string }, { ip, device, flow }: Visitor) {
+      const codeId = await checkCode(input.phone, 'reset_password', input.code, flow)
       const user = await repository.findByPhone(input.phone)
       if (!user || !(await repository.changePassword(codeId, user.id, await hash(input.password)))) throw badCode()
       await sessions.destroyAll(user.id)
       // Хозяин подтвердил номер: прежние неудачи больше не мешают ему войти.
       await limiter.reset(`login-pair:${ip}:${input.phone}`)
       await limiter.reset(`login-phone:${input.phone}`)
-      return user.id
+      // Пароль сменён: прежние устройства больше не знакомые, это становится знакомым.
+      await devices.forget(user.id)
+      return { userId: user.id, device: await devices.remember(user.id, device) }
     },
   }
 }

@@ -13,6 +13,8 @@ import { requireAuth, requireRole } from './modules/auth/auth.middleware'
 import { createAuthRepository } from './modules/auth/auth.repository'
 import { authRoutes } from './modules/auth/auth.routes'
 import { createAuthService } from './modules/auth/auth.service'
+import { createDevices } from './modules/auth/devices'
+import { createLoginSteps } from './modules/auth/login-steps'
 import { createSessions } from './modules/auth/sessions'
 import { createHealthRepository, type HealthRepository } from './modules/health/health.repository'
 import { healthRoutes } from './modules/health/health.routes'
@@ -122,6 +124,8 @@ export function createApp(deps: AppDeps) {
     repository,
     sessions,
     logger,
+    devices: createDevices(pool),
+    steps: createLoginSteps(redis),
     sms: deps.sms,
     codeSecret: deps.codeSecret,
     limiter,

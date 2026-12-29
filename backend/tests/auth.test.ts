@@ -60,20 +60,29 @@ beforeEach(async () => {
   sent = []
   smsFails = false
   smsDelay = undefined
+  flow = ''
   await redis.flushdb()
   await pool.query('TRUNCATE users, sms_codes RESTART IDENTITY CASCADE')
 })
 
+// Как браузер: метку, выданную при запросе кода, отправляет обратно вместе с кодом.
+let flow = ''
 const post = (path: string, body: object, cookie?: string) => {
   const call = request(app).post(`/api/v1/auth${path}`).set('Origin', ORIGIN)
-  return (cookie ? call.set('Cookie', cookie) : call).send(body)
+  const cookies = [cookie, flow].filter(Boolean).join('; ')
+  if (cookies) call.set('Cookie', cookies)
+  return call.send(body).expect((response) => {
+    flow = namedCookie(response, 'flow') || flow
+  })
 }
+const namedCookie = (response: request.Response, name: string) =>
+  ([response.headers['set-cookie'] ?? []].flat() as string[]).find((cookie) => cookie.startsWith(`${name}=`))?.split(';')[0] ?? ''
 const get = (path: string, cookie?: string) => {
   const call = request(app).get(`/api/v1${path}`)
   return cookie ? call.set('Cookie', cookie) : call
 }
 const lastCode = () => sent.at(-1)?.text.match(/\d{6}/)?.[0] ?? ''
-const cookieOf = (response: request.Response) => String(response.headers['set-cookie']?.[0]).split(';')[0] as string
+const cookieOf = (response: request.Response) => namedCookie(response, 'sid')
 const sendCode = async (phone = PHONE, purpose = 'register') => {
   await redis.del(`limit:sms-cooldown:${phone}`)
   const before = sent.length
@@ -247,17 +256,19 @@ describe('вход и выход', () => {
     expect(noUser.body).toEqual(badPassword.body)
   })
 
-  it('после 10 попыток блокирует даже верный пароль', async () => {
+  it('после 10 попыток одного пароля мало: нужен ещё код из SMS', async () => {
     await register()
     for (let i = 0; i < 10; i++) await post('/login', { phone: PHONE, password: 'wrong-password' })
-    expect((await post('/login', { phone: PHONE, password: PASSWORD })).status).toBe(429)
+    const response = await post('/login', { phone: PHONE, password: PASSWORD })
+    expect(response.status).toBe(202)
+    expect(namedCookie(response, 'sid')).toBe('')
   })
 
   it('чужие неудачи с другого адреса не закрывают вход хозяину', async () => {
     await register()
     const attacker = () => post('/login', { phone: PHONE, password: 'wrong-password' }).set('X-Forwarded-For', '203.0.113.30')
     for (let i = 0; i < 12; i++) await attacker()
-    expect((await attacker()).status).toBe(429)
+    expect((await attacker()).status).toBe(202)
     expect((await post('/login', { phone: PHONE, password: PASSWORD }).set('X-Forwarded-For', '203.0.113.31')).status).toBe(200)
   })
 
@@ -265,8 +276,8 @@ describe('вход и выход', () => {
     await register()
     const from = (n: number, password: string) => post('/login', { phone: PHONE, password }).set('X-Forwarded-For', `203.0.113.${n}`)
     for (let i = 0; i < 50; i++) expect((await from(i, 'wrong-password')).status).toBe(401)
-    expect((await from(60, 'wrong-password')).status).toBe(429)
-    expect((await from(61, PASSWORD)).status).toBe(429)
+    expect((await from(60, 'wrong-password')).status).toBe(202)
+    expect((await from(61, PASSWORD)).status).toBe(202)
   })
 
   it('выход уничтожает сессию на сервере', async () => {
@@ -391,7 +402,7 @@ describe('закрытые разделы API', () => {
     await post('/sms', { phone: PHONE, purpose: 'register' })
     const code = String(sent.at(-1)?.text.match(/\d{6}/)?.[0])
     const registered = await post('/register', { name: 'Покупатель', phone: PHONE, password: PASSWORD, code })
-    const cookie = String(registered.headers['set-cookie']).split(';')[0] ?? ''
+    const cookie = cookieOf(registered)
     for (const path of paths)
       for (const method of ['get', 'post', 'patch', 'delete'] as const)
         expect((await call(method, path, cookie)).status, `${method} ${path}`).toBe(403)
@@ -432,5 +443,114 @@ describe('CSRF', () => {
     const foreign = await request(app).post('/api/v1/auth/logout').set('Origin', 'https://evil.example')
     expect(without.status).toBe(403)
     expect(foreign.status).toBe(403)
+  })
+})
+
+describe('чужие попытки не закрывают вход хозяину', () => {
+  // Нападающий: много адресов, ни пароля, ни устройства хозяина, своя метка браузера.
+  const attack = (path: string, body: object, n: number) =>
+    request(app).post(`/api/v1/auth${path}`).set('Origin', ORIGIN).set('X-Forwarded-For', `198.51.100.${n}`).send(body)
+  const flood = async () => {
+    for (let i = 0; i < 55; i++) await attack('/login', { phone: PHONE, password: 'wrong-password' }, i)
+  }
+  const stepCode = async () => {
+    const before = sent.length
+    const response = await post('/login', { phone: PHONE, password: PASSWORD })
+    expect(response.status).toBe(202)
+    await vi.waitFor(() => expect(sent.length).toBe(before + 1))
+    return lastCode()
+  }
+  const wrongFor = (code: string) => (code === '000000' ? '111111' : '000000')
+
+  it('со знакомого устройства вход идёт по паролю, как обычно', async () => {
+    const device = namedCookie((await register()).response, 'dev')
+    expect(device).not.toBe('')
+    await flood()
+    sent = []
+    const response = await post('/login', { phone: PHONE, password: PASSWORD }, device)
+    expect(response.status).toBe(200)
+    expect(sent).toHaveLength(0)
+    // Метка устройства меняется при каждом входе, старая больше не действует.
+    const next = namedCookie(response, 'dev')
+    expect(next).not.toBe(device)
+    flow = ''
+    expect((await post('/login', { phone: PHONE, password: PASSWORD }, device)).status).toBe(202)
+  })
+
+  it('с нового устройства вход открывает код из SMS, и устройство становится знакомым', async () => {
+    await register()
+    await flood()
+    const response = await post('/login/code', { code: await stepCode() })
+    expect(response.status).toBe(200)
+    expect(userSchema.parse(response.body.data).phone).toBe(PHONE)
+    expect(namedCookie(response, 'sid')).not.toBe('')
+    const again = await post('/login', { phone: PHONE, password: PASSWORD }, namedCookie(response, 'dev'))
+    expect(again.status).toBe(200)
+  })
+
+  it('чужой не тратит ни SMS хозяина, ни попытки его кода', async () => {
+    await register()
+    sent = []
+    await flood()
+    expect(sent).toHaveLength(0)
+    const code = await stepCode()
+    for (let i = 0; i < 10; i++) expect((await attack('/login/code', { code: wrongFor(code) }, i)).status).toBe(400)
+    expect((await post('/login/code', { code })).status).toBe(200)
+  })
+
+  it('пароль этим не подобрать: ответы одинаковые, а без своей метки код не подходит', async () => {
+    await register()
+    await flood()
+    for (let i = 0; i < 55; i++) await attack('/login', { phone: '992900000777', password: 'wrong-password' }, i + 60)
+    sent = []
+    const right = await attack('/login', { phone: PHONE, password: PASSWORD }, 200)
+    const wrong = await attack('/login', { phone: PHONE, password: 'wrong-password' }, 201)
+    const stranger = await attack('/login', { phone: '992900000777', password: PASSWORD }, 202)
+    for (const other of [wrong, stranger]) {
+      expect(other.status).toBe(right.status)
+      expect(other.body).toEqual(right.body)
+    }
+    await vi.waitFor(() => expect(sent).toHaveLength(1))
+    expect((await post('/login/code', { code: lastCode() })).status).toBe(400)
+  })
+
+  it('код входа принимает не больше 5 попыток и один раз', async () => {
+    await register()
+    await flood()
+    const code = await stepCode()
+    for (let i = 0; i < 5; i++) expect((await post('/login/code', { code: wrongFor(code) })).status).toBe(400)
+    expect((await post('/login/code', { code })).status).toBe(400)
+
+    await redis.del(`limit:sms-stepup-cooldown:${PHONE}`)
+    const next = await stepCode()
+    expect((await post('/login/code', { code: next })).status).toBe(200)
+    expect((await post('/login/code', { code: next })).status).toBe(400)
+  })
+
+  it('код регистрации и сброса нельзя израсходовать из другого браузера', async () => {
+    await sendCode()
+    const code = lastCode()
+    for (let i = 0; i < 6; i++) await attack('/register', { name: 'Х', phone: PHONE, password: PASSWORD, code: wrongFor(code) }, i)
+    expect((await post('/register', { name: 'Тест', phone: PHONE, password: PASSWORD, code })).status).toBe(201)
+  })
+
+  it('восстановление пароля с своего устройства не зависит от лимитов номера', async () => {
+    const device = namedCookie((await register()).response, 'dev')
+    for (const key of ['sms-hour', 'sms-day']) await redis.set(`limit:${key}:${PHONE}`, 1000, 'EX', 900)
+    sent = []
+    expect((await attack('/sms', { phone: PHONE, purpose: 'reset_password' }, 1)).status).toBe(429)
+    expect((await post('/sms', { phone: PHONE, purpose: 'reset_password' }, device)).status).toBe(200)
+    await vi.waitFor(() => expect(sent).toHaveLength(1))
+    const reset = await post('/reset-password', { phone: PHONE, password: 'new-password-2', code: lastCode() }, device)
+    expect(reset.status).toBe(204)
+  })
+
+  it('смена пароля и «выйти везде» забывают прежние устройства', async () => {
+    const { cookie, response } = await register()
+    const device = namedCookie(response, 'dev')
+    await post('/logout-all', {}, cookie)
+    expect((await pool.query('SELECT 1 FROM user_devices')).rowCount).toBe(0)
+    await flood()
+    expect((await post('/login', { phone: PHONE, password: PASSWORD }, device)).status).toBe(202)
   })
 })

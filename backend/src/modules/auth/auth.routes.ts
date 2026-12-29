@@ -1,6 +1,8 @@
-import { loginSchema, registerSchema, resetPasswordSchema, sendCodeSchema } from '@bozor/shared'
-import { type CookieOptions, type Response, Router, type RequestHandler } from 'express'
-import { RESEND_SECONDS, toUser, type AuthService } from './auth.service'
+import { randomBytes } from 'node:crypto'
+import { loginCodeSchema, loginSchema, registerSchema, resetPasswordSchema, sendCodeSchema } from '@bozor/shared'
+import { type CookieOptions, type Request, type Response, Router, type RequestHandler } from 'express'
+import { CODE_TTL_SECONDS, RESEND_SECONDS, toUser, type AuthService, type Visitor } from './auth.service'
+import { DEVICE_SECONDS } from './devices'
 import type { Notifier } from '../chat/realtime'
 import { sessionToken } from './auth.middleware'
 import { SESSION_SECONDS, type Sessions } from './sessions'
@@ -17,7 +19,24 @@ export function authRoutes(deps: {
   const { service, sessions, auth, cookieName } = deps
   const router = Router()
   const cookie: CookieOptions = { httpOnly: true, sameSite: 'lax', secure: deps.secureCookie, path: '/' }
+  const prefix = deps.secureCookie ? '__Host-' : ''
   const signIn = (res: Response, token: string) => res.cookie(cookieName, token, { ...cookie, maxAge: SESSION_SECONDS * 1000 })
+  const rememberDevice = (res: Response, device: string) => res.cookie(`${prefix}dev`, device, { ...cookie, maxAge: DEVICE_SECONDS * 1000 })
+
+  // Метка браузера: код из SMS принимается только там, где его запросили.
+  const visitor = (req: Request, res: Response): Visitor => {
+    const sent = sessionToken(req, `${prefix}flow`)
+    const flow = sent && /^[\w-]{43}$/.test(sent) ? sent : randomBytes(32).toString('base64url')
+    res.cookie(`${prefix}flow`, flow, { ...cookie, maxAge: CODE_TTL_SECONDS * 1000 })
+    return { ip: req.ip ?? 'unknown', device: sessionToken(req, `${prefix}dev`), flow }
+  }
+
+  const signedIn = async (req: Request, res: Response, result: { token: string; device: string }) => {
+    const previous = sessionToken(req, cookieName)
+    if (previous) await end(previous)
+    signIn(res, result.token)
+    return rememberDevice(res, result.device)
+  }
 
   const end = async (token: string) => {
     await sessions.destroy(token)
@@ -35,19 +54,23 @@ export function authRoutes(deps: {
   })
   router.post('/sms', async (req, res) => {
     const { phone, purpose } = sendCodeSchema.parse(req.body)
-    await service.sendCode(phone, purpose, req.ip ?? 'unknown')
+    await service.sendCode(phone, purpose, visitor(req, res))
     res.json({ data: { retryAfter: RESEND_SECONDS } })
   })
   router.post('/register', async (req, res) => {
-    const { user, token } = await service.register(registerSchema.parse(req.body))
-    signIn(res, token).status(201).json({ data: user })
+    const result = await service.register(registerSchema.parse(req.body), visitor(req, res))
+    ;(await signedIn(req, res, result)).status(201).json({ data: result.user })
   })
   router.post('/login', async (req, res) => {
     const { phone, password } = loginSchema.parse(req.body)
-    const { user, token } = await service.login(phone, password, req.ip ?? 'unknown')
-    const previous = sessionToken(req, cookieName)
-    if (previous) await end(previous)
-    signIn(res, token).json({ data: user })
+    const result = await service.login(phone, password, visitor(req, res))
+    if ('step' in result) res.status(202).json({ data: result })
+    else (await signedIn(req, res, result)).json({ data: result.user })
+  })
+  router.post('/login/code', async (req, res) => {
+    const { code } = loginCodeSchema.parse(req.body)
+    const result = await service.loginByCode(code, visitor(req, res))
+    ;(await signedIn(req, res, result)).json({ data: result.user })
   })
   router.post('/logout', async (req, res) => {
     const token = sessionToken(req, cookieName)
@@ -59,12 +82,13 @@ export function authRoutes(deps: {
     const userId = req.user?.id as string
     await sessions.destroyAll(userId)
     await signedOutEverywhere(userId)
+    await service.forgetDevices(userId)
     res.clearCookie(cookieName, cookie).status(204).end()
   })
   router.post('/reset-password', async (req, res) => {
-    const userId = await service.resetPassword(resetPasswordSchema.parse(req.body), req.ip ?? 'unknown')
+    const { userId, device } = await service.resetPassword(resetPasswordSchema.parse(req.body), visitor(req, res))
     await signedOutEverywhere(userId)
-    res.status(204).end()
+    rememberDevice(res, device).status(204).end()
   })
   router.get('/me', auth, (req, res) => {
     res.json({ data: req.user && toUser(req.user) })

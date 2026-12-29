@@ -40,11 +40,18 @@ export function createAuthRepository(pool: pg.Pool) {
       )
       return result.rows[0]?.previous ?? null
     },
-    async saveCode(code: { phone: string; purpose: CodePurpose; hash: string; txnId: string; ttlSeconds: number }): Promise<string> {
+    async saveCode(code: {
+      phone: string
+      purpose: CodePurpose
+      hash: string
+      txnId: string
+      ttlSeconds: number
+      requester: string
+    }): Promise<string> {
       const result = await pool.query<{ id: string }>(
-        `INSERT INTO sms_codes (phone, purpose, code_hash, txn_id, expires_at)
-         VALUES ($1, $2, $3, $4, now() + make_interval(secs => $5)) RETURNING id`,
-        [code.phone, code.purpose, code.hash, code.txnId, code.ttlSeconds],
+        `INSERT INTO sms_codes (phone, purpose, code_hash, txn_id, expires_at, requester)
+         VALUES ($1, $2, $3, $4, now() + make_interval(secs => $5), $6) RETURNING id`,
+        [code.phone, code.purpose, code.hash, code.txnId, code.ttlSeconds, code.requester],
       )
       return (result.rows[0] as { id: string }).id
     },
@@ -55,13 +62,13 @@ export function createAuthRepository(pool: pg.Pool) {
       await pool.query('DELETE FROM sms_codes WHERE id = $1', [codeId])
     },
     // Попытка засчитывается до сравнения, поэтому параллельный перебор не обходит лимит.
-    async takeAttempt(phone: string, purpose: CodePurpose, maxAttempts: number) {
+    async takeAttempt(phone: string, purpose: CodePurpose, requester: string, maxAttempts: number) {
       const result = await pool.query<{ id: string; hash: string }>(
         `UPDATE sms_codes SET attempts = attempts + 1
-         WHERE id = (SELECT id FROM sms_codes WHERE phone = $1 AND purpose = $2 ORDER BY id DESC LIMIT 1)
-           AND consumed_at IS NULL AND expires_at > now() AND attempts < $3
+         WHERE id = (SELECT id FROM sms_codes WHERE phone = $1 AND purpose = $2 AND requester = $3 ORDER BY id DESC LIMIT 1)
+           AND consumed_at IS NULL AND expires_at > now() AND attempts < $4
          RETURNING id, code_hash AS hash`,
-        [phone, purpose, maxAttempts],
+        [phone, purpose, requester, maxAttempts],
       )
       return result.rows[0]
     },

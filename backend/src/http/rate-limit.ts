@@ -21,6 +21,11 @@ export function createRateLimiter(redis: Redis) {
       const [count, ttl] = (await redis.eval(INCREMENT, 1, `limit:${key}`, windowSeconds * 1000, cost)) as [number, number]
       if (count > limit) throw new TooManyRequestsError(Math.ceil(ttl / 1000))
     },
+    // То же, что consume, но отказ возвращается значением: вызывающий сам решает, что делать дальше.
+    async allow(key: string, limit: number, windowSeconds: number): Promise<boolean> {
+      const [count] = (await redis.eval(INCREMENT, 1, `limit:${key}`, windowSeconds * 1000, 1)) as [number, number]
+      return count <= limit
+    },
     async refund(key: string): Promise<void> {
       await redis.eval(REFUND, 1, `limit:${key}`)
     },

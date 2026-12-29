@@ -76,12 +76,13 @@ export function createAuthService(deps: {
     return stored.id
   }
 
+  const alreadyRegistered = 'Bozor.tj: этот номер уже зарегистрирован. Войдите или восстановите пароль.'
   const newCode = () => String(randomInt(0, 1_000_000)).padStart(6, '0')
   const codeText = (code: string) => `Bozor.tj: ваш код ${code}. Никому его не сообщайте.`
   const logFailure = (message: string) => (error: unknown) =>
     logger.error({ reason: error instanceof Error ? error.message : 'unknown' }, message)
 
-  async function sendNewCode(phone: string, purpose: CodePurpose, flow: string, cooldown?: string) {
+  async function sendNewCode(phone: string, purpose: CodePurpose, flow: string, cooldown?: string, text = codeText) {
     const code = newCode()
     const txnId = randomUUID()
     const codeId = await repository.saveCode({
@@ -93,7 +94,7 @@ export function createAuthService(deps: {
       requester: sessionId(flow),
     })
     try {
-      const { msgId } = await deliver(phone, codeText(code), txnId, cooldown)
+      const { msgId } = await deliver(phone, text(code), txnId, cooldown)
       if (msgId) await repository.setMessageId(codeId, msgId)
     } catch (error) {
       await repository.deleteCode(codeId)
@@ -165,11 +166,10 @@ export function createAuthService(deps: {
         return
       }
       await spendSms('new')
-      if (await repository.findByPhone(phone)) {
-        await deliver(phone, 'Bozor.tj: этот номер уже зарегистрирован. Войдите или восстановите пароль.', randomUUID())
-        return
-      }
-      await sendNewCode(phone, purpose, flow)
+      // Занятый и свободный номер проходят одни и те же шаги, поэтому по времени ответа их не различить.
+      // Владельцу занятого номера вместо кода приходит подсказка, а сохранённый код никто не узнает.
+      const taken = await repository.findByPhone(phone)
+      await sendNewCode(phone, purpose, flow, undefined, taken ? () => alreadyRegistered : codeText)
     },
 
     async register(input: { name: string; phone: string; password: string; code: string }, { device, flow }: Visitor) {

@@ -156,6 +156,21 @@ describe('регистрация', () => {
     expect(response.status).toBe(200)
     expect(sent.at(-1)?.text).not.toMatch(/\d{6}/)
   })
+
+  it('занятый и свободный номер выполняют одни и те же запросы к базе', async () => {
+    await register()
+    const queries = async (phone: string) => {
+      const spy = vi.spyOn(pool, 'query')
+      expect((await sendCode(phone)).status).toBe(200)
+      const seen = spy.mock.calls.map((call) => String(call[0]).trim().slice(0, 30))
+      spy.mockRestore()
+      return seen
+    }
+    const taken = await queries(PHONE)
+    const free = await queries('992900000555')
+    expect(taken).toEqual(free)
+    expect(taken.length).toBeGreaterThanOrEqual(3)
+  })
 })
 
 describe('простые пароли', () => {

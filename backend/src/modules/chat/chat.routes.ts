@@ -5,7 +5,7 @@ import { NotFoundError, UnauthorizedError } from '../../errors/app-error'
 import { readData } from '../uploads/form'
 import type { ChatService } from './chat'
 
-const listQuery = z.object({ as: z.enum(['buyer', 'seller']).default('buyer'), cursor: idSchema.optional() })
+const listQuery = z.object({ as: z.enum(['mine', 'seller']).default('mine'), cursor: idSchema.optional() })
 const cursorQuery = z.object({ cursor: idSchema.optional() })
 const ticketQuery = z.object({ status: ticketStatusSchema.optional(), cursor: idSchema.optional() })
 

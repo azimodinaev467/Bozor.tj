@@ -330,10 +330,12 @@ export function createChatService(deps: { pool: pg.Pool; media: MediaStorage; li
       )
     },
 
-    list(user: UserRecord, side: 'buyer' | 'seller', cursor?: string) {
-      const where = side === 'buyer' ? 'c.user_id = $1' : "c.type = 'shop' AND s.owner_id = $1"
+    // «mine» — всё, что считает цифра в меню «Чаты»: покупки, свои обращения и покупатели своего магазина.
+    list(user: UserRecord, side: 'mine' | 'seller', cursor?: string) {
+      const shop = "c.type = 'shop' AND s.owner_id = $1"
+      const where = side === 'seller' ? shop : `(c.user_id = $1 OR (${shop}))`
       return page(`${select(UNREAD_OWN)} WHERE ${where} ${tail('$2')}`, [user.id, cursor ?? null], (row) =>
-        side === 'seller' ? 'seller' : row.type === 'shop' ? 'buyer' : 'author',
+        row.userId !== user.id ? 'seller' : row.type === 'shop' ? 'buyer' : 'author',
       )
     },
 

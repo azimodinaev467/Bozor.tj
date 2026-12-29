@@ -1018,7 +1018,7 @@ describe('тип видео', () => {
 
 const messagesOf = async (chat: string, who: Person) =>
   pageSchema(messageSchema).parse((await get(`/conversations/${chat}/messages`, who).expect(200)).body.data).items
-const chatsOf = async (who: Person, side: 'buyer' | 'seller' = 'buyer') =>
+const chatsOf = async (who: Person, side: 'mine' | 'seller' = 'mine') =>
   pageSchema(conversationSchema).parse((await get(`/conversations?as=${side}`, who).expect(200)).body.data).items
 const unreadOf = async (who: Person) => unreadSchema.parse((await get('/conversations/unread', who).expect(200)).body.data)
 const say = (chat: string, who: Person, body: string, files: Parameters<typeof send>[3] = [], key: string = randomUUID()) =>
@@ -1074,6 +1074,21 @@ describe('чат с магазином', () => {
     const note = await get('/me/notifications', buyer)
     expect(JSON.stringify(note.body)).toContain(chat)
     expect(notificationMessage('message.new', { shopName: 'Еда', orderId: id, conversationId: chat }).url).toBe(`/chats/${chat}`)
+  })
+
+  it('продавец видит покупателя и в общих «Чатах»: цифра в меню совпадает со списком', async () => {
+    const { id } = await paidOrder(food)
+    const chat = await openChat(id, buyer)
+    await say(chat, buyer, 'Есть сегодня?').expect(204)
+
+    const listed = await chatsOf(food.owner)
+    expect(listed).toMatchObject([{ id: chat, role: 'seller', title: 'Тест', lastText: 'Есть сегодня?', unread: 1 }])
+    const counted = await unreadOf(food.owner)
+    expect(counted.buyer + counted.seller).toBe(listed.reduce((sum, item) => sum + item.unread, 0))
+    // Чужому переписка не попадает ни в один список.
+    expect(await chatsOf(other)).toEqual([])
+    expect(await chatsOf(tech.owner)).toEqual([])
+    expect(await chatsOf(tech.owner, 'seller')).toEqual([])
   })
 
   it('чужой не читает и не пишет; администратор только читает', async () => {

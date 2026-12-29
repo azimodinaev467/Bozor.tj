@@ -21,7 +21,18 @@ interface Query {
 export const subtitle = (chat: Conversation) =>
   [chat.status && ticketStatusNames[chat.status], chat.orderId && `Заказ №${chat.orderId}`].filter(Boolean).join(' · ')
 
-export function ChatList({ query, empty, open }: { query: Query; empty: string; open: (id: string) => void }) {
+export function ChatList({
+  query,
+  empty,
+  open,
+  markShop = false,
+}: {
+  query: Query
+  empty: string
+  open: (id: string) => void
+  // В общем списке переписки покупателей магазина отличаются от своих покупок.
+  markShop?: boolean
+}) {
   if (!query.data) return query.isError && query.error ? <LoadError error={query.error} retry={() => query.refetch()} /> : <ListSkeleton />
   const chats = query.data.pages.flatMap((page) => page.items)
   if (!chats.length) return <Empty>{empty}</Empty>
@@ -34,6 +45,7 @@ export function ChatList({ query, empty, open }: { query: Query; empty: string; 
               <span className="min-w-0 truncate font-extrabold">{chat.title}</span>
               <Count value={chat.unread} />
             </span>
+            {markShop && chat.role === 'seller' && <span className="text-sm text-muted">Покупатель вашего магазина</span>}
             {subtitle(chat) && <span className="text-sm font-semibold text-brand">{subtitle(chat)}</span>}
             <span className="truncate text-sm">{chat.lastText}</span>
             <span className="text-xs text-muted">{when(chat.updatedAt)}</span>

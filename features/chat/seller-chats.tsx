@@ -17,7 +17,7 @@ export function SellerChats() {
       <ChatList
         query={list}
         empty="Переписок с покупателями пока нет. Они появляются по оплаченным заказам."
-        open={(id) => router.push(`/chats/${id}`)}
+        open={(id) => router.push(`/chats/${id}?from=shop`)}
       />
     </div>
   )

@@ -17,7 +17,7 @@ import { filesForm, type Files } from '@/features/orders/media'
 import { chatKey } from '@/lib/query-keys'
 
 const chatKeys = {
-  list: (side: 'buyer' | 'seller') => [...chatKey, 'list', side] as const,
+  list: (side: 'mine' | 'seller') => [...chatKey, 'list', side] as const,
   tickets: (status: TicketStatus | null) => [...chatKey, 'tickets', status] as const,
   one: (id: string) => [...chatKey, 'one', id] as const,
   messages: (id: string) => [...chatKey, 'messages', id] as const,
@@ -31,7 +31,7 @@ const FALLBACK = 20_000
 const conversations = (path: string) => async (cursor: string | null) =>
   pageSchema(conversationSchema).parse(await api(`${path}${cursor ? `${path.includes('?') ? '&' : '?'}cursor=${cursor}` : ''}`))
 
-export function useConversations(side: 'buyer' | 'seller') {
+export function useConversations(side: 'mine' | 'seller') {
   const load = conversations(`/conversations?as=${side}`)
   return useInfiniteQuery({
     queryKey: chatKeys.list(side),

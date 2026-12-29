@@ -13,7 +13,7 @@ function toAppError(error: unknown): AppError {
   if (error instanceof ZodError) return new ValidationError(error.issues.map(({ path, message }) => ({ path: path.join('.'), message })))
   if (error instanceof MulterError)
     return error.code === 'LIMIT_FILE_SIZE'
-      ? new AppError(413, 'TOO_LARGE', 'Каждый файл не больше 5 МБ')
+      ? new AppError(413, 'TOO_LARGE', 'Фото слишком большое. Выберите другое.')
       : new AppError(400, 'BAD_REQUEST', 'Неверный запрос')
   // Ошибки разбора тела запроса от express.json()
   const status = typeof error === 'object' && error !== null && 'status' in error ? Number(error.status) : 500

@@ -30,7 +30,7 @@ export function videoType(head: Buffer): 'mp4' | 'mov' | 'webm' | null {
   return head.length >= 4 && head.readUInt32BE(0) === 0x1a45dfa3 && head.includes('webm') ? 'webm' : null
 }
 
-const badVideo = () => new AppError(422, 'BAD_VIDEO', 'Нужно видео MP4, MOV или WebM')
+const badVideo = () => new AppError(422, 'BAD_VIDEO', 'Это видео не открывается. Снимите новое.')
 
 async function firstBytes(path: string): Promise<Buffer> {
   const file = await open(path, 'r')
@@ -79,7 +79,11 @@ export function createMediaStorage(uploadDir: string) {
       if (error instanceof MulterError)
         return next(
           error.code === 'LIMIT_FILE_SIZE'
-            ? new AppError(413, 'TOO_LARGE', 'Видео не больше 50 МБ, фото не больше 5 МБ')
+            ? new AppError(
+                413,
+                'TOO_LARGE',
+                error.field === 'photos' ? 'Фото слишком большое. Выберите другое.' : 'Видео слишком большое. Снимите покороче.',
+              )
             : new AppError(400, 'TOO_MANY_FILES', `Не больше ${PHOTOS_MAX} фото и одного видео`),
         )
       next(error)
@@ -100,7 +104,7 @@ export function createMediaStorage(uploadDir: string) {
       const saved: SavedMedia[] = []
       try {
         for (const photo of photos) {
-          if (photo.size > LOGO_MAX_BYTES) throw new AppError(413, 'TOO_LARGE', 'Каждое фото не больше 5 МБ')
+          if (photo.size > LOGO_MAX_BYTES) throw new AppError(413, 'TOO_LARGE', 'Фото слишком большое. Выберите другое.')
           // Картинка проверяется по содержимому и перекодируется без EXIF.
           saved.push({ file: await images.save(await readFile(photo.path), 1600), kind: 'photo' })
         }

@@ -142,7 +142,7 @@ function Composer({ id }: { id: string }) {
         value={body}
         onChange={(event) => setBody(event.target.value)}
       />
-      {attach && <MediaPicker files={files} onChange={setFiles} />}
+      {attach && <MediaPicker files={files} onChange={setFiles} locked={send.isPending} />}
       <UploadProgress percent={send.percent} what="файлов" />
       {problem && (
         <p role="alert" className="text-sm font-semibold text-danger">

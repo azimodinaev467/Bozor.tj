@@ -10,6 +10,7 @@ import { field, primary, surface } from '@/lib/styles'
 import { Field, FormError } from '@/features/auth/auth-card'
 import { LoadError, Loading } from '@/components/query-state'
 import { BusyButton, UploadProgress } from '@/components/busy'
+import { FilePicker } from '@/components/file-picker'
 import { useCategories, useSubmitApplication } from './api'
 
 function Check({ label, ...input }: InputHTMLAttributes<HTMLInputElement> & { label: React.ReactNode; ref?: Ref<HTMLInputElement> }) {
@@ -76,20 +77,21 @@ export function ApplicationForm({ previous, phone }: { previous: Application | n
         <textarea rows={4} className={`${field} py-2`} aria-invalid={Boolean(errors.description)} {...register('description')} />
         {errors.description && <span className="font-normal text-danger">{errors.description.message}</span>}
       </label>
-      <label className="grid gap-1 text-sm font-semibold">
-        Логотип (необязательно)
-        <input
-          type="file"
-          accept="image/jpeg,image/png,image/webp"
-          onChange={(e) => {
-            const file = e.target.files?.[0]
+      <div className="grid gap-2">
+        <p className="text-lg font-bold">Логотип (необязательно)</p>
+        <FilePicker
+          photos={logo ? [logo] : []}
+          max={1}
+          locked={submit.isPending}
+          hint="Нажмите, чтобы добавить фото магазина. Можно не добавлять."
+          onChange={({ photos: [file] }) => {
             setLogo(file)
             // Пока фото уменьшается, человек мог выбрать другое: тогда результат не нужен.
             if (file) void shrinkPhoto(file).then((small) => setLogo((current) => (current === file ? small : current)))
           }}
         />
-        {tooBig && <span className="font-normal text-danger">Файл больше 5 МБ</span>}
-      </label>
+        {tooBig && <p className="text-base font-semibold text-danger">Фото слишком большое. Выберите другое.</p>}
+      </div>
       <fieldset className="grid gap-2">
         <legend className="mb-1 text-sm font-semibold">Доставка</legend>
         <Check label="Сам доставляю" {...register('selfDelivery')} />

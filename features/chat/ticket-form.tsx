@@ -68,7 +68,7 @@ export function TicketForm() {
           onChange={(event) => setBody(event.target.value)}
         />
       </label>
-      <MediaPicker files={files} onChange={setFiles} />
+      <MediaPicker files={files} onChange={setFiles} locked={send.isPending} />
       <UploadProgress percent={send.percent} what="файлов" />
       {problem && (
         <p role="alert" className="text-sm font-semibold text-danger">

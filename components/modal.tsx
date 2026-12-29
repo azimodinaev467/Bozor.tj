@@ -38,6 +38,8 @@ export function Modal({
       <div className="mb-4 flex items-center justify-between gap-2">
         <h2 className="text-xl font-bold">{title}</h2>
         <button
+          // Окно бывает внутри формы: закрытие не должно её отправлять.
+          type="button"
           autoFocus
           aria-label="Закрыть"
           onClick={close}

@@ -90,7 +90,12 @@ function ReviewForm({ orderId, itemId, title }: { orderId: string; itemId: strin
         Ваш отзыв (необязательно)
         <textarea rows={3} className={`${field} py-2`} value={body} onChange={(event) => setBody(event.target.value)} />
       </label>
-      <MediaPicker files={files} onChange={(next) => (setFiles(next), setInvalid(''))} />
+      <MediaPicker
+        files={files}
+        locked={send.isPending}
+        onChange={(next) => (setFiles(next), setInvalid(''))}
+        hint="Нажмите, чтобы показать товар. Можно не добавлять."
+      />
       <p className="text-sm text-muted">Отзыв с вашим именем увидят все.</p>
       {invalid && (
         <p role="alert" className="text-sm text-danger">

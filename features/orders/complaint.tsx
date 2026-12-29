@@ -128,7 +128,12 @@ function Problem({ order, back }: { order: BuyerOrder; back: () => void }) {
           }}
         />
       </label>
-      <MediaPicker files={files} onChange={(next) => (setFiles(next), setInvalid(''))} />
+      <MediaPicker
+        files={files}
+        locked={send.isPending}
+        onChange={(next) => (setFiles(next), setInvalid(''))}
+        hint="Нажмите, чтобы показать, что случилось."
+      />
       <p className="text-sm text-muted">Нужно фото или видео. Их увидят только вы, магазин и администратор.</p>
       {invalid && (
         <p role="alert" className="text-sm text-danger">

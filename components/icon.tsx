@@ -21,6 +21,10 @@ export const paths: Record<string, string> = {
   shield: 'm12 2 8 4v6c0 5-8 10-8 10S4 17 4 12V6z m-3 10 2 2 4-5',
   bell: 'M18 8a6 6 0 1 0-12 0c0 7-3 9-3 9h18s-3-2-3-9 M13.7 21a2 2 0 0 1-3.4 0',
   tag: 'M2 4v7l10 10 9-9L11 2H4z M7 7h.01',
+  camera: 'M4 8h3l2-3h6l2 3h3v12H4z M15.5 13.5a3.5 3.5 0 1 1-7 0 3.5 3.5 0 0 1 7 0Z',
+  video: 'M3 6h12v12H3z M15 10l6-3v10l-6-3',
+  image: 'M4 4h16v16H4z m0 13 5-5 4 4 3-3 4 4 M15.5 9a1 1 0 1 0 0-.01',
+  trash: 'M4 7h16 M9 7V4h6v3 M6 7l1 13h10l1-13 M10 11v5 M14 11v5',
   flame: 'M12 2c1 4 6 6 6 12a6 6 0 0 1-12 0c0-3 2-4 3-7 1 1 2 2 3 1Z',
 }
 export function Icon({ name, size = 22, fill = false }: { name: string; size?: number; fill?: boolean }) {

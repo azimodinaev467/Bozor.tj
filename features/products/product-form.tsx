@@ -5,6 +5,7 @@ import { zodResolver } from '@hookform/resolvers/zod'
 import { useRef, useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { BusyButton, UploadProgress } from '@/components/busy'
+import { FilePicker } from '@/components/file-picker'
 import { LoadError, Loading } from '@/components/query-state'
 import { Field, FormError } from '@/features/auth/auth-card'
 import { useCategories } from '@/features/sellers/api'
@@ -17,7 +18,7 @@ export function ProductForm({ product, close }: { product: SellerProduct | null;
   const save = useSaveProduct()
   const [photos, setPhotos] = useState<File[]>([])
   const [photoError, setPhotoError] = useState('')
-  const photoField = useRef<HTMLLabelElement>(null)
+  const photoField = useRef<HTMLDivElement>(null)
   const { register, handleSubmit, formState } = useForm({
     resolver: zodResolver(productInputSchema),
     defaultValues: {
@@ -50,7 +51,7 @@ export function ProductForm({ product, close }: { product: SellerProduct | null;
       if (problem) return showPhotoProblem(problem)
       const ready: File[] = []
       for (const photo of photos) ready.push(await shrinkPhoto(photo))
-      if (ready.some((photo) => photo.size > LOGO_MAX_BYTES)) return showPhotoProblem('Не удалось уменьшить фото. Выберите другое.')
+      if (ready.some((photo) => photo.size > LOGO_MAX_BYTES)) return showPhotoProblem('Фото слишком большое. Выберите другое.')
       setPhotoError('')
       save.mutate({ id: product?.id, data, photos: ready }, { onSuccess: close })
     },
@@ -60,19 +61,22 @@ export function ProductForm({ product, close }: { product: SellerProduct | null;
   return (
     <form noValidate className={`${surface} grid gap-4 p-5`} onSubmit={publish}>
       <h2 className="text-xl font-bold">{product ? 'Изменить товар' : 'Новое объявление'}</h2>
-      <label ref={photoField} className="grid gap-1 text-sm font-semibold">
-        Фото (до {PHOTOS_MAX}){product && ' — новые заменят прежние'}
-        <input
-          type="file"
-          multiple
-          accept="image/jpeg,image/png,image/webp"
-          onChange={(e) => {
-            setPhotos([...(e.target.files ?? [])])
+      <div ref={photoField} className="grid gap-2">
+        <p className="text-lg font-bold">
+          Фото (до {PHOTOS_MAX}){product && ' — новые заменят прежние'}
+        </p>
+        <FilePicker
+          photos={photos}
+          max={PHOTOS_MAX}
+          locked={save.isPending}
+          hint={product ? 'Можно не добавлять: останутся прежние фото.' : 'Нажмите, чтобы добавить фото товара. Нужно хотя бы одно.'}
+          onChange={(next) => {
+            setPhotos(next.photos)
             setPhotoError('')
           }}
         />
-        {photoError && <span className="font-normal text-danger">{photoError}</span>}
-      </label>
+        {photoError && <p className="text-base font-semibold text-danger">{photoError}</p>}
+      </div>
       <Field label="Название" error={errors.title?.message} {...register('title')} />
       <label className="grid gap-1 text-sm font-semibold">
         Описание

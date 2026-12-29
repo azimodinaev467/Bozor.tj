@@ -24,7 +24,7 @@ import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tansta
 import { z } from 'zod'
 import { useState } from 'react'
 import { api } from '@/features/auth/api'
-import { filesForm, type Files } from './media'
+import { filesForm, hasFiles, type Files } from './media'
 import { cartKey } from '@/lib/query-keys'
 
 export const orderKeys = {
@@ -144,7 +144,7 @@ export function useUpload(path: string) {
     },
     onSettled: () => client.invalidateQueries({ queryKey: orderKeys.mine }),
   })
-  return { ...send, percent: send.isPending ? percent : null }
+  return { ...send, percent: send.isPending && hasFiles(send.variables.files) ? percent : null }
 }
 
 export function useDecide(id: string) {

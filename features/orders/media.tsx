@@ -1,7 +1,7 @@
 'use client'
 
 import { LOGO_MAX_BYTES, PHOTOS_MAX, VIDEO_MAX_BYTES, type Media } from '@bozor/shared'
-import { useState } from 'react'
+import { FilePicker } from '@/components/file-picker'
 import { shrinkPhoto } from '@/lib/image'
 
 export interface Files {
@@ -14,7 +14,7 @@ export const hasFiles = (files: Files) => files.photos.length > 0 || files.video
 // Что не так с выбранными файлами. Сервер проверяет то же самое сам.
 export function filesProblem(files: Files): string {
   if (files.photos.length > PHOTOS_MAX) return `Не больше ${PHOTOS_MAX} фото`
-  if (files.video && files.video.size > VIDEO_MAX_BYTES) return 'Видео не больше 50 МБ'
+  if (files.video && files.video.size > VIDEO_MAX_BYTES) return 'Видео слишком большое. Снимите покороче.'
   return ''
 }
 
@@ -24,43 +24,25 @@ export async function filesForm(data: object, files: Files): Promise<FormData> {
   body.set('data', JSON.stringify(data))
   for (const photo of files.photos) {
     const ready = await shrinkPhoto(photo)
-    if (ready.size > LOGO_MAX_BYTES) throw new Error('Не удалось уменьшить фото. Выберите другое.')
+    if (ready.size > LOGO_MAX_BYTES) throw new Error('Фото слишком большое. Выберите другое.')
     body.append('photos', ready)
   }
   if (files.video) body.set('video', files.video)
   return body
 }
 
-export function MediaPicker({ files, onChange }: { files: Files; onChange: (files: Files) => void }) {
-  const [problem, setProblem] = useState('')
-  const change = (next: Files) => {
-    setProblem(filesProblem(next))
-    onChange(next)
-  }
-  return (
-    <div className="grid gap-3">
-      <label className="grid gap-1 text-sm font-semibold">
-        Фото (до {PHOTOS_MAX})
-        <input
-          type="file"
-          multiple
-          accept="image/jpeg,image/png,image/webp"
-          className="w-full min-w-0"
-          onChange={(event) => change({ ...files, photos: [...(event.target.files ?? [])] })}
-        />
-      </label>
-      <label className="grid gap-1 text-sm font-semibold">
-        Видео (одно, до 50 МБ)
-        <input
-          type="file"
-          accept="video/mp4,video/quicktime,video/webm"
-          className="w-full min-w-0"
-          onChange={(event) => change({ ...files, video: event.target.files?.[0] ?? null })}
-        />
-      </label>
-      {problem && <p className="text-sm text-danger">{problem}</p>}
-    </div>
-  )
+export function MediaPicker({
+  files,
+  onChange,
+  hint = 'Нажмите, чтобы показать, что случилось. Можно не добавлять.',
+  locked,
+}: {
+  files: Files
+  onChange: (files: Files) => void
+  hint?: string
+  locked?: boolean
+}) {
+  return <FilePicker photos={files.photos} video={files.video} withVideo max={PHOTOS_MAX} hint={hint} locked={locked} onChange={onChange} />
 }
 
 export function MediaList({ files }: { files: Media[] }) {

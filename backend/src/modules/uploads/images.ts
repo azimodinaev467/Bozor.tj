@@ -33,7 +33,7 @@ export function createImageStorage(directory: string) {
         if (format !== 'jpeg' && format !== 'png' && format !== 'webp') throw new Error('format')
         output = await image.rotate().resize(size, size, { fit: 'inside', withoutEnlargement: true }).webp().toBuffer()
       } catch {
-        throw new AppError(422, 'BAD_IMAGE', 'Нужна картинка JPG, PNG или WebP')
+        throw new AppError(422, 'BAD_IMAGE', 'Это не фото. Выберите другой снимок.')
       }
       const file = `${randomUUID()}.webp`
       await mkdir(directory, { recursive: true })

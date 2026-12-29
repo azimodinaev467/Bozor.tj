@@ -319,7 +319,9 @@ export const cartQtySchema = z.object({ qty: z.number().int().min(1).max(QTY_MAX
 export const favoritesSchema = z.array(productCardSchema)
 
 // ── Заказы ──────────────────────────────────────────────────────
-export const RESERVE_MINUTES = 30
+export const RESERVE_MINUTES = 15
+// Сколько раз за сутки можно оформить заказ и не оплатить: каждый такой раз держит чужой товар.
+export const UNPAID_PER_DAY = 5
 export const CONFIRM_HOURS = 24
 export const DELIVERY_DAYS = 3
 // QR получения действует не дольше минуты, потом нужен новый.

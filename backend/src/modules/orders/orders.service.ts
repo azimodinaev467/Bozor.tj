@@ -2,6 +2,7 @@ import {
   CONFIRM_HOURS,
   DELIVERY_DAYS,
   RESERVE_MINUTES,
+  UNPAID_PER_DAY,
   type AdminOrder,
   type BuyerOrder,
   type CheckoutInput,
@@ -330,6 +331,14 @@ export function createOrdersService(deps: {
           [userId, input.key],
         )
         if (same.rows[0]) return { id: same.rows[0].id, cents: toCents(same.rows[0].total) }
+        // Без этого можно бесконечно держать весь остаток магазина, ничего не оплачивая.
+        const unpaid = await client.query<{ count: number }>(
+          `SELECT count(*)::int AS count FROM checkouts
+           WHERE user_id = $1 AND status IN ('pending', 'expired') AND created_at > now() - interval '24 hours'`,
+          [userId],
+        )
+        if ((unpaid.rows[0]?.count ?? 0) >= UNPAID_PER_DAY)
+          throw new AppError(429, 'TOO_MANY_UNPAID', 'Слишком много неоплаченных заказов за сутки. Попробуйте завтра')
         // Прежний неоплаченный заказ заменяется новым, чтобы товар не резервировался дважды.
         const old = await client.query<{ id: string }>(
           "SELECT id FROM checkouts WHERE user_id = $1 AND status = 'pending' ORDER BY id FOR UPDATE",

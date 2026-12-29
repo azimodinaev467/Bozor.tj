@@ -294,6 +294,21 @@ describe('оформление и оплата', () => {
     expect((await pool.query('SELECT 1 FROM payments')).rowCount).toBe(1)
   })
 
+  it('товар держится 15 минут, а после пяти неоплаченных заказов за сутки больше не резервируется', async () => {
+    await paidOrder(food) // оплаченный в счёт не идёт
+    await addToCart(buyer, food.product)
+    for (let i = 0; i < 5; i++) {
+      const created = paymentSchema.parse((await checkout(buyer, [[food, 'pickup']], 10.1).expect(201)).body.data)
+      const minutes = (Date.parse(created.expiresAt) - Date.now()) / 60_000
+      expect(minutes).toBeGreaterThan(14)
+      expect(minutes).toBeLessThanOrEqual(15.1)
+    }
+    const refused = await checkout(buyer, [[food, 'pickup']], 10.1).expect(429)
+    expect(refused.body.error.code).toBe('TOO_MANY_UNPAID')
+    // Отказ не снимает и не добавляет резерв: держится только последний.
+    expect(await stock(food)).toBe(3)
+  })
+
   it('неоплаченный резерв возвращает товар на склад', async () => {
     await addToCart(buyer, tech.product)
     await checkout(buyer, [[tech, 'delivery']], 115).expect(201)

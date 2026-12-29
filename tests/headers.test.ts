@@ -7,6 +7,13 @@ interface Config {
 }
 const config = createRequire(import.meta.url)('../next.config.js') as Config
 
+describe('запуск сайта', () => {
+  it('слушает только этот компьютер', () => {
+    const { scripts } = createRequire(import.meta.url)('../package.json') as { scripts: Record<string, string> }
+    for (const name of ['dev', 'start']) expect(scripts[name], name).toMatch(/-H 127\.0\.0\.1$/)
+  })
+})
+
 describe('защитные заголовки сайта', () => {
   it('стоят на всех страницах, кроме API, и не выдают, на чём сделан сайт', async () => {
     const [rule] = await config.headers()

@@ -9,6 +9,8 @@ const envSchema = z
     // «on» включает тестовую оплату: любой покупатель «оплачивает» заказ без денег.
     TEST_PAYMENTS: optional.pipe(z.literal('on').optional()).transform((value) => value === 'on'),
     PORT: z.coerce.number().int().positive().default(4000),
+    // По умолчанию API виден только этому компьютеру: снаружи к нему ходят через сайт или nginx.
+    HOST: optional.transform((value) => value ?? '127.0.0.1'),
     DATABASE_URL: z.url({ protocol: /^postgres(ql)?$/ }),
     REDIS_URL: z.url({ protocol: /^rediss?$/ }),
     CORS_ORIGIN: z.url(),

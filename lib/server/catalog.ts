@@ -12,7 +12,7 @@ import {
 import { cache } from 'react'
 import { z } from 'zod'
 
-const API_URL = process.env.API_URL || 'http://localhost:4000'
+const API_URL = process.env.API_URL || 'http://127.0.0.1:4000'
 
 // Товары без кэша: новое объявление видно сразу. null — не найдено.
 async function load<T extends z.ZodType>(path: string, schema: T, revalidate?: number): Promise<z.output<T> | null> {

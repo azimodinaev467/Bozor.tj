@@ -44,9 +44,9 @@ const deps = {
   push,
 }
 const app = createApp(deps)
-const server = app.listen(env.PORT, (error) => {
+const server = app.listen(env.PORT, env.HOST, (error) => {
   if (error) throw error
-  logger.info(`API слушает порт ${env.PORT}`)
+  logger.info(`API слушает ${env.HOST}:${env.PORT}`)
 })
 
 realtime.attach(server)

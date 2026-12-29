@@ -28,6 +28,10 @@ describe('переменные окружения', () => {
     expect(() => loadEnv({ ...valid, ...sms, NODE_ENV: 'production', TEST_PAYMENTS: 'on' })).toThrow('TEST_PAYMENTS')
   })
 
+  it('API по умолчанию виден только этому компьютеру', () => {
+    expect(loadEnv(valid).HOST).toBe('127.0.0.1')
+  })
+
   it('по умолчанию X-Forwarded-For верят только этому же серверу', () => {
     expect(loadEnv(valid)).toMatchObject({ TRUST_PROXY: '127.0.0.1, ::1', SMS_DAILY_LIMIT: 1000 })
   })

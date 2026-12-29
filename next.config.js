@@ -1,6 +1,23 @@
+// Защитные заголовки страниц. У API свои, от helmet, поэтому /api сюда не входит.
+const securityHeaders = [
+  // Сайт нельзя вставить в чужую страницу и подсунуть под чужие кнопки.
+  { key: 'X-Frame-Options', value: 'DENY' },
+  { key: 'Content-Security-Policy', value: "frame-ancestors 'none'; base-uri 'self'; object-src 'none'; form-action 'self'" },
+  { key: 'X-Content-Type-Options', value: 'nosniff' },
+  { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
+  // Камера нужна только самому сайту: продавец сканирует QR.
+  { key: 'Permissions-Policy', value: 'camera=(self), microphone=(), geolocation=()' },
+  // Браузер учитывает только по HTTPS.
+  { key: 'Strict-Transport-Security', value: 'max-age=31536000' },
+]
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
+  poweredByHeader: false,
+  async headers() {
+    return [{ source: '/((?!api/).*)', headers: securityHeaders }]
+  },
   // Title, canonical и Open Graph сразу в head для всех роботов.
   htmlLimitedBots: /.*/,
   // Сколько секунд браузер держит уже загруженную страницу и не спрашивает сервер снова:

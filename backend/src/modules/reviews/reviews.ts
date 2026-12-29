@@ -24,11 +24,19 @@ export function createReviewsService(deps: { pool: pg.Pool; orders: OrdersReposi
   const COLUMNS = `r.id, r.rating, r.body, split_part(u.name, ' ', 1) AS author, r.created_at AS "createdAt",
                    ${attachmentsSql('review_id', 'r.id')} AS files`
 
+  // Отзыв только на товар из своего заказа. Проверяется до приёма файлов и при сохранении.
+  async function ownItem(userId: string, orderId: string, itemId: string) {
+    const order = await deps.orders.ofBuyer(userId, orderId)
+    if (!order?.items.some((item) => item.id === itemId)) throw new NotFoundError()
+    return order
+  }
+
   return {
+    canAttach: ownItem,
+
     async create(userId: string, orderId: string, itemId: string, input: ReviewInput, req: Request): Promise<void> {
       await deps.limiter.consume(`review:${userId}`, 30, 60 * 60)
-      const order = await deps.orders.ofBuyer(userId, orderId)
-      if (!order?.items.some((item) => item.id === itemId)) throw new NotFoundError()
+      const order = await ownItem(userId, orderId, itemId)
       const files = await media.save(req)
       try {
         await withTransaction(pool, async (client) => {

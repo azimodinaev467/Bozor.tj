@@ -59,6 +59,11 @@ export function createComplaintsService(deps: {
   }
 
   return {
+    // Проверка до приёма файлов: заказ должен быть свой.
+    async canAttach(userId: string, orderId: string): Promise<void> {
+      if (!(await deps.orders.ofBuyer(userId, orderId))) throw new NotFoundError()
+    },
+
     async notReceived(userId: string, orderId: string): Promise<void> {
       await insert(userId, orderId, { kind: 'not_received', itemId: null, reason: 'Покупатель не получил заказ' }, [])
     },

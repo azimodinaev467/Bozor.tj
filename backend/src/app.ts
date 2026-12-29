@@ -35,6 +35,7 @@ import { adminPayoutRoutes, adminSettingsRoutes, publicRulesRoutes, sellerBalanc
 import { createComplaintsService } from './modules/orders/complaints'
 import { createReviewsService } from './modules/reviews/reviews'
 import { adminReviewRoutes, reviewRoutes } from './modules/reviews/reviews.routes'
+import { createUploadGate } from './modules/uploads/gate'
 import { createMediaStorage } from './modules/uploads/media'
 import { mediaRoutes } from './modules/uploads/media.routes'
 import { createSavedRepository } from './modules/saved/saved.repository'
@@ -162,7 +163,8 @@ export function createApp(deps: AppDeps) {
   seller.use('/orders', sellerOrderRoutes(orders))
   seller.use('/delivery', sellerDeliveryRoutes(orders))
   seller.use('/balance', sellerBalanceRoutes(money))
-  seller.use('/products', sellerProductRoutes(productsService, products))
+  const gate = createUploadGate(limiter)
+  seller.use('/products', gate(), sellerProductRoutes(productsService, products))
   seller.use(sellerRoutes(sellers))
   app.use('/api/v1/seller', auth, requireRole('seller'), seller)
   const admin = Router()
@@ -181,11 +183,11 @@ export function createApp(deps: AppDeps) {
   const saved = createSavedRepository(pool)
   app.use('/api/v1/cart', cartRoutes(saved))
   app.use('/api/v1/me/favorites', favoriteRoutes(saved))
-  app.use('/api/v1/me/avatar', auth, avatarRoutes(createProfileService({ repository, images, limiter })))
+  app.use('/api/v1/me/avatar', auth, gate(), avatarRoutes(createProfileService({ repository, images, limiter })))
 
   app.use('/api/v1/checkout', checkoutRoutes(orders, testPayments))
-  app.use('/api/v1/orders', orderRoutes(orders, complaints, reviews, media.receive))
-  app.use('/api/v1/conversations', chatRoutes(chat, media.receive))
+  app.use('/api/v1/orders', orderRoutes(orders, complaints, reviews, gate, media.receive))
+  app.use('/api/v1/conversations', chatRoutes(chat, gate, media.receive))
   app.use('/api/v1/me/push', auth, pushRoutes({ repository: subscriptions, sender: deps.push ?? null, limiter }))
 
   app.use('/api/v1/categories', categoryRoutes(pool))
@@ -194,7 +196,7 @@ export function createApp(deps: AppDeps) {
   app.use('/api/v1', reviewRoutes(reviews))
   app.use('/api/v1', catalogRoutes(products))
   app.use('/api/v1/uploads', uploadRoutes(deps.uploadDir))
-  app.use('/api/v1/seller-applications', auth, applicationRoutes(sellersService, sellers))
+  app.use('/api/v1/seller-applications', auth, gate(), applicationRoutes(sellersService, sellers))
   app.use('/api/v1/me/notifications', auth, notificationRoutes(createNotificationsRepository(pool)))
 
   app.use(notFound)

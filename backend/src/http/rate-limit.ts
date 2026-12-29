@@ -3,8 +3,8 @@ import { TooManyRequestsError } from '../errors/app-error'
 
 // Счётчик и срок жизни ставятся одной операцией, чтобы ключ не остался вечным.
 const INCREMENT = `
-local n = redis.call('INCR', KEYS[1])
-if n == 1 then redis.call('PEXPIRE', KEYS[1], ARGV[1]) end
+local n = redis.call('INCRBY', KEYS[1], ARGV[2])
+if n == tonumber(ARGV[2]) then redis.call('PEXPIRE', KEYS[1], ARGV[1]) end
 return { n, redis.call('PTTL', KEYS[1]) }
 `
 
@@ -16,8 +16,9 @@ return 0
 
 export function createRateLimiter(redis: Redis) {
   return {
-    async consume(key: string, limit: number, windowSeconds: number): Promise<void> {
-      const [count, ttl] = (await redis.eval(INCREMENT, 1, `limit:${key}`, windowSeconds * 1000)) as [number, number]
+    // cost — сколько израсходовать за раз: например, число загружаемых байт.
+    async consume(key: string, limit: number, windowSeconds: number, cost = 1): Promise<void> {
+      const [count, ttl] = (await redis.eval(INCREMENT, 1, `limit:${key}`, windowSeconds * 1000, cost)) as [number, number]
       if (count > limit) throw new TooManyRequestsError(Math.ceil(ttl / 1000))
     },
     async refund(key: string): Promise<void> {

@@ -1,7 +1,8 @@
+import { once } from 'node:events'
+import type { AddressInfo } from 'node:net'
 import { randomUUID } from 'node:crypto'
 import { mkdtemp, readdir, rm } from 'node:fs/promises'
-import { request as httpRequest } from 'node:http'
-import type { AddressInfo } from 'node:net'
+import { request as httpRequest, type IncomingMessage } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
@@ -353,6 +354,48 @@ describe('оформление и оплата', () => {
     const button = await request(live).post('/api/v1/checkout/1/test-pay').set('Origin', ORIGIN).set('Cookie', cookie)
     expect(button.status).toBe(404)
     expect(await stock(food)).toBe(5)
+  })
+})
+
+describe('приём файлов', () => {
+  // Семь фото — больше, чем принимает разбор формы: раз ответ не про них, до разбора не дошло.
+  const attach = (path: string, who: Person) => {
+    let call = request(app).post(`/api/v1${path}`).set('Origin', ORIGIN).set('Cookie', who.cookie)
+    for (let i = 0; i < 7; i++) call = call.attach('photos', Buffer.from('x'), `${i}.jpg`)
+    return call
+  }
+
+  it('в чужой заказ и чужой чат файлы не принимаются вовсе', async () => {
+    const { id } = await paidOrder(food)
+    const chat = (await post('/conversations', buyer, { orderId: id }).expect(200)).body.data.id as string
+    for (const path of [`/orders/${id}/complaint`, `/orders/999999/complaint`, `/orders/${id}/items/1/review`])
+      expect((await attach(path, other)).status, path).toBe(404)
+    expect((await attach(`/conversations/${chat}/messages`, other)).status).toBe(404)
+    expect((await attach(`/orders/${id}/complaint`, buyer)).body.error.code).toBe('TOO_MANY_FILES')
+  })
+
+  it('в час от одного аккаунта принимается не больше 500 МБ', async () => {
+    await redis.set(`limit:upload-bytes:${buyer.id}`, 500 * 1024 * 1024 - 100, 'EX', 3600)
+    expect((await attach('/conversations/support', buyer)).status).toBe(429)
+  })
+
+  it('слишком большой запрос отклоняется по заголовку, не дожидаясь файлов', async () => {
+    const server = app.listen(0, '127.0.0.1')
+    await once(server, 'listening')
+    const headers = {
+      Origin: ORIGIN,
+      Cookie: buyer.cookie,
+      'Content-Type': 'multipart/form-data; boundary=x',
+      'Content-Length': String(77 * 1024 * 1024),
+    }
+    const { port } = server.address() as AddressInfo
+    const call = httpRequest({ host: '127.0.0.1', port, method: 'POST', path: '/api/v1/conversations/support', headers })
+    // Заголовки ушли, а тело не отправлено: ответ приходит всё равно.
+    call.flushHeaders()
+    const [response] = (await once(call, 'response')) as [IncomingMessage]
+    expect(response.statusCode).toBe(413)
+    call.destroy()
+    server.close()
   })
 })
 

@@ -3,6 +3,7 @@ import { Router, type Request, type RequestHandler } from 'express'
 import { z } from 'zod'
 import { NotFoundError, UnauthorizedError } from '../../errors/app-error'
 import { readData } from '../uploads/form'
+import type { UploadGate } from '../uploads/gate'
 import type { ChatService } from './chat'
 
 const listQuery = z.object({ as: z.enum(['mine', 'seller']).default('mine'), cursor: idSchema.optional() })
@@ -19,7 +20,7 @@ const id = (req: Request) => {
   return parsed.data
 }
 
-export function chatRoutes(service: ChatService, files: RequestHandler): Router {
+export function chatRoutes(service: ChatService, gate: UploadGate, receive: RequestHandler): Router {
   const router = Router()
   router.get('/', async (req, res) => {
     const { as, cursor } = listQuery.parse(req.query)
@@ -34,7 +35,7 @@ export function chatRoutes(service: ChatService, files: RequestHandler): Router 
   router.post('/', async (req, res) => {
     res.json({ data: await service.openShop(me(req), openChatSchema.parse(req.body).orderId) })
   })
-  router.post('/support', files, async (req, res) => {
+  router.post('/support', gate(), receive, async (req, res) => {
     res.status(201).json({ data: await service.createTicket(me(req), readData(req, ticketInputSchema), req) })
   })
   router.get('/:id', async (req, res) => {
@@ -43,10 +44,15 @@ export function chatRoutes(service: ChatService, files: RequestHandler): Router 
   router.get('/:id/messages', async (req, res) => {
     res.json({ data: await service.messages(me(req), id(req), cursorQuery.parse(req.query).cursor) })
   })
-  router.post('/:id/messages', files, async (req, res) => {
-    await service.send(me(req), id(req), readData(req, messageInputSchema), req)
-    res.status(204).end()
-  })
+  router.post(
+    '/:id/messages',
+    gate((req) => service.canWrite(me(req), id(req))),
+    receive,
+    async (req, res) => {
+      await service.send(me(req), id(req), readData(req, messageInputSchema), req)
+      res.status(204).end()
+    },
+  )
   router.post('/:id/read', async (req, res) => {
     await service.read(me(req), id(req))
     res.status(204).end()

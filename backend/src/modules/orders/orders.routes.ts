@@ -13,6 +13,7 @@ import { z } from 'zod'
 import { NotFoundError, UnauthorizedError } from '../../errors/app-error'
 import type { ReviewsService } from '../reviews/reviews'
 import { readData } from '../uploads/form'
+import type { UploadGate } from '../uploads/gate'
 import type { ComplaintsService } from './complaints'
 import type { OrdersService } from './orders.service'
 
@@ -51,8 +52,21 @@ export function checkoutRoutes(service: OrdersService, testPayments: boolean): R
   return router
 }
 
-export function orderRoutes(service: OrdersService, complaints: ComplaintsService, reviews: ReviewsService, files: RequestHandler): Router {
+export function orderRoutes(
+  service: OrdersService,
+  complaints: ComplaintsService,
+  reviews: ReviewsService,
+  gate: UploadGate,
+  receive: RequestHandler,
+): Router {
   const router = Router()
+  const itemId = (value: unknown) => {
+    const item = idSchema.safeParse(value)
+    if (!item.success) throw new NotFoundError()
+    return item.data
+  }
+  const ofOrder = gate((req) => complaints.canAttach(userId(req), id(req)))
+  const ofItem = gate((req) => reviews.canAttach(userId(req), id(req), itemId(req.params.itemId)))
   router.get('/', async (req, res) => {
     res.json({ data: await service.buyerOrders(userId(req), query.parse(req.query).cursor) })
   })
@@ -67,14 +81,12 @@ export function orderRoutes(service: OrdersService, complaints: ComplaintsServic
     await complaints.notReceived(userId(req), id(req))
     res.status(204).end()
   })
-  router.post('/:id/complaint', files, async (req, res) => {
+  router.post('/:id/complaint', ofOrder, receive, async (req, res) => {
     await complaints.problem(userId(req), id(req), readData(req, complaintInputSchema), req)
     res.status(204).end()
   })
-  router.post('/:id/items/:itemId/review', files, async (req, res) => {
-    const item = idSchema.safeParse(req.params.itemId)
-    if (!item.success) throw new NotFoundError()
-    await reviews.create(userId(req), id(req), item.data, readData(req, reviewInputSchema), req)
+  router.post('/:id/items/:itemId/review', ofItem, receive, async (req, res) => {
+    await reviews.create(userId(req), id(req), itemId(req.params.itemId), readData(req, reviewInputSchema), req)
     res.status(204).end()
   })
   router.post('/:id/cancel', async (req, res) => {

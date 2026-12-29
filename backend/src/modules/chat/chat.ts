@@ -262,6 +262,11 @@ export function createChatService(deps: { pool: pg.Pool; media: MediaStorage; li
       }
     },
 
+    // Проверка до приёма файлов: писать в этот чат может не каждый.
+    async canWrite(user: UserRecord, id: string): Promise<void> {
+      if ((await open(user, id)).role === 'observer') throw new ForbiddenError()
+    },
+
     async send(user: UserRecord, id: string, input: MessageInput, req: Request): Promise<void> {
       const { row, role } = await open(user, id)
       if (role === 'observer') throw new ForbiddenError()

@@ -262,6 +262,23 @@ describe('поиск', () => {
   })
 })
 
+describe('мусорный ввод', () => {
+  it('нулевой символ в поиске, адресе и тексте — отказ, а не ошибка сервера', async () => {
+    for (const path of ['/products?q=%00', '/products?category=%00', '/products?shop=%00', '/shops/%00'])
+      expect((await get(path)).status, path).toBe(400)
+  })
+
+  it('оборванная форма — отказ, а не ошибка сервера', async () => {
+    const broken = await request(app)
+      .post('/api/v1/seller/products')
+      .set('Origin', ORIGIN)
+      .set('Cookie', seller.cookie)
+      .set('Content-Type', 'multipart/form-data; boundary=x')
+      .send('--x\r\nbroken')
+    expect(broken.status).toBe(400)
+  })
+})
+
 describe('корзина и избранное', () => {
   const cart = async (who: Person) => cartSchema.parse((await get('/cart', who)).body.data)
   const favorites = async (who: Person) => favoritesSchema.parse((await get('/me/favorites', who)).body.data)

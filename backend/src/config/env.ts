@@ -16,7 +16,10 @@ const envSchema = z
     VAPID_PUBLIC_KEY: optional,
     VAPID_PRIVATE_KEY: optional,
     VAPID_SUBJECT: optional,
-    TRUST_PROXY: optional,
+    // Кому из соседей верить в X-Forwarded-For: сайт и nginx на этом же сервере.
+    TRUST_PROXY: optional.transform((value) => value ?? '127.0.0.1, ::1'),
+    // Потолок SMS с кодами в сутки на весь сайт: защита баланса OsonSMS.
+    SMS_DAILY_LIMIT: optional.transform((value) => Number(value ?? 1000)).pipe(z.number().int().positive()),
     UPLOAD_DIR: optional.transform((value) => value ?? 'uploads'),
   })
   .superRefine((env, ctx) => {

@@ -17,6 +17,7 @@ const PASSWORD = 'correct-horse-1'
 let pool: pg.Pool
 let redis: Redis
 let app: ReturnType<typeof createApp>
+let deps: Parameters<typeof createApp>[0]
 let sent: SmsMessage[] = []
 let smsFails = false
 
@@ -29,7 +30,7 @@ beforeAll(async () => {
   const redisUrl = new URL(process.env.REDIS_URL ?? 'redis://localhost:6379')
   redisUrl.pathname = '/15'
   redis = new Redis(redisUrl.toString())
-  app = createApp({
+  deps = {
     pool,
     redis,
     logger,
@@ -37,7 +38,7 @@ beforeAll(async () => {
     codeSecret: 'test-secret-test-secret-test-secret',
     production: false,
     uploadDir: 'uploads-test',
-    trustProxy: 'loopback',
+    trustProxy: '127.0.0.1, ::1',
     sms: {
       async send(message) {
         if (smsFails) throw new Error('нет связи')
@@ -45,7 +46,8 @@ beforeAll(async () => {
         return { msgId: 'm1' }
       },
     },
-  })
+  }
+  app = createApp(deps)
 })
 afterAll(async () => {
   await redis?.quit()
@@ -151,12 +153,45 @@ describe('лимиты SMS', () => {
     expect((await sendCode('992900000999')).status).toBe(429)
   })
 
+  it('общий потолок SMS в сутки на весь сайт', async () => {
+    const small = createApp({ ...deps, smsDailyLimit: 2 })
+    const ask = (n: number) =>
+      request(small)
+        .post('/api/v1/auth/sms')
+        .set('Origin', ORIGIN)
+        .send({ phone: `99290000050${n}`, purpose: 'register' })
+    expect((await ask(1)).status).toBe(200)
+    expect((await ask(2)).status).toBe(200)
+    expect((await ask(3)).status).toBe(429)
+  })
+
   it('если SMS не ушёл, код удаляется и можно повторить сразу', async () => {
     smsFails = true
     expect((await post('/sms', { phone: PHONE, purpose: 'register' })).status).toBe(502)
     expect((await pool.query('SELECT 1 FROM sms_codes')).rowCount).toBe(0)
     smsFails = false
     expect((await post('/sms', { phone: PHONE, purpose: 'register' })).status).toBe(200)
+  })
+})
+
+describe('лимиты у каждого посетителя свои', () => {
+  // Сайт дописывает настоящий адрес в конец: слева может быть всё, что выдумал посетитель.
+  const from = (address: string, phone = PHONE, password = 'wrong-password') =>
+    post('/login', { phone, password }).set('X-Forwarded-For', `1.2.3.4, ${address}`)
+
+  it('исчерпанный лимит одного адреса не мешает другим, выдуманный адрес не помогает', async () => {
+    await register()
+    await redis.set('limit:login-ip:203.0.113.5', 100, 'EX', 900)
+    expect((await from('203.0.113.5', PHONE, PASSWORD)).status).toBe(429)
+    expect((await from('203.0.113.6', PHONE, PASSWORD)).status).toBe(200)
+  })
+
+  it('в лимит адреса идут только неудачные входы', async () => {
+    await register()
+    for (let i = 0; i < 3; i++) expect((await from('203.0.113.7', PHONE, PASSWORD)).status).toBe(200)
+    expect(await redis.get('limit:login-ip:203.0.113.7')).toBe('0')
+    await from('203.0.113.7')
+    expect(await redis.get('limit:login-ip:203.0.113.7')).toBe('1')
   })
 })
 

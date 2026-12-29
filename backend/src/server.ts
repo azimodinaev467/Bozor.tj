@@ -38,6 +38,7 @@ const deps = {
   codeSecret: env.CODE_SECRET,
   production: env.NODE_ENV === 'production',
   trustProxy: env.TRUST_PROXY,
+  smsDailyLimit: env.SMS_DAILY_LIMIT,
   uploadDir: resolve(env.UPLOAD_DIR),
   push,
 }

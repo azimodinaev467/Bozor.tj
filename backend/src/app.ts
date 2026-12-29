@@ -69,6 +69,7 @@ export interface AppDeps {
   production: boolean
   uploadDir: string
   trustProxy?: string
+  smsDailyLimit?: number
   health?: HealthRepository
   push?: PushSender | null
   // Мгновенные события чата. Без него чат работает обычными запросами.
@@ -122,6 +123,7 @@ export function createApp(deps: AppDeps) {
     sms: deps.sms,
     codeSecret: deps.codeSecret,
     limiter,
+    smsDailyLimit: deps.smsDailyLimit,
   })
   const cookieName = deps.production ? '__Host-sid' : 'sid'
   const auth = requireAuth({ repository, sessions, cookieName })

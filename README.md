@@ -80,6 +80,12 @@ npm run admin:create -w backend   # спросит телефон, имя и п�
 включать в резервные копии. Next.js пропускает к API не больше 80 МБ (`next.config.js`); на боевом сервере `/api/`
 лучше отдавать API прямо из nginx с `client_max_body_size 80m`.
 
+## Адрес посетителя
+
+Лимиты на вход и SMS считаются по адресу посетителя. Сайт дописывает его в `X-Forwarded-For`, API верит только
+соседям из `TRUST_PROXY`. За nginx обязательно `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`,
+иначе для API все посетители будут одним адресом и лимиты станут общими.
+
 ## Push-уведомления
 
 Ключи создаются один раз и вписываются в `backend/.env` (`VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`):

@@ -28,8 +28,9 @@ export function createAuthService(deps: {
   sms: SmsSender
   codeSecret: string
   logger: Logger
+  smsDailyLimit?: number
 }) {
-  const { repository, sessions, limiter, sms, codeSecret, logger } = deps
+  const { repository, sessions, limiter, sms, codeSecret, logger, smsDailyLimit = 1000 } = deps
   const hashCode = (phone: string, code: string) => createHmac('sha256', codeSecret).update(`${phone}:${code}`).digest('hex')
   // Чтобы по времени ответа нельзя было узнать, есть ли такой номер.
   const dummyHash = hash(randomUUID())
@@ -57,6 +58,8 @@ export function createAuthService(deps: {
       await limiter.consume(`sms-cooldown:${phone}`, 1, RESEND_SECONDS)
       await limiter.consume(`sms-hour:${phone}`, 5, HOUR)
       await limiter.consume(`sms-day:${phone}`, 10, 24 * HOUR)
+      // Последним: отклонённые выше запросы общий потолок не расходуют.
+      await limiter.consume('sms-total', smsDailyLimit, 24 * HOUR)
 
       const exists = Boolean(await repository.findByPhone(phone))
       if (purpose === 'register' && exists) {
@@ -96,6 +99,7 @@ export function createAuthService(deps: {
       const matches = await verify(user?.passwordHash ?? (await dummyHash), password)
       if (!user || !matches) throw badCredentials()
       if (user.blocked) throw new AppError(403, 'BLOCKED', 'Аккаунт заблокирован. Напишите в поддержку')
+      await limiter.refund(`login-ip:${ip}`)
       await limiter.reset(`login-phone:${phone}`)
       return { user: toUser(user), token: await sessions.create(user.id) }
     },

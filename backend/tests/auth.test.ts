@@ -134,6 +134,20 @@ describe('регистрация', () => {
   })
 })
 
+describe('простые пароли', () => {
+  it('частый пароль, повтор одного знака и свой номер не принимаются при регистрации и сбросе', async () => {
+    await sendCode()
+    const code = lastCode()
+    for (const password of ['12345678', 'Password123', 'qqqqqqqqqq', `my${PHONE.slice(3)}`]) {
+      const registered = await post('/register', { name: 'Тест', phone: PHONE, password, code })
+      expect(registered.status, password).toBe(422)
+      expect((await post('/reset-password', { phone: PHONE, password, code })).status, password).toBe(422)
+    }
+    // Отказ по паролю не тратит код: после исправления он ещё действует.
+    expect((await post('/register', { name: 'Тест', phone: PHONE, password: PASSWORD, code })).status).toBe(201)
+  })
+})
+
 describe('лимиты SMS', () => {
   it('повторная отправка не раньше чем через 60 секунд', async () => {
     await post('/sms', { phone: PHONE, purpose: 'register' })

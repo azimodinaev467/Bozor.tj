@@ -28,14 +28,37 @@ export const phoneInputSchema = z
   })
   .pipe(phoneSchema)
 
-export const passwordSchema = z.string().min(8, 'Не меньше 8 символов').max(128, 'Не больше 128 символов')
+// Их подбирают первыми: лимит попыток от такого пароля не спасает.
+const COMMON_PASSWORDS = new Set(
+  `12345678 123456789 1234567890 12345678910 87654321 11223344 12341234 123123123 123454321 123456qwerty
+   password password1 password123 passw0rd qwerty123 qwertyui qwertyuiop qwerty12 qwerty1234 1q2w3e4r 1q2w3e4r5t
+   1qaz2wsx qazwsxedc asdfghjk asdfghjkl zxcvbnm1 123qweasd abc12345 abcd1234 aa123456 a1234567 admin123
+   iloveyou sunshine football princess baseball superman trustno1 welcome1 samsung1 internet
+   йцукенгш пароль123 пароль12 bozor123 bozortj1 bozor.tj tajikistan dushanbe dushanbe1`.split(/\s+/),
+)
+const WEAK = 'Этот пароль слишком простой. Придумайте другой'
+
+export const passwordSchema = z
+  .string()
+  .min(8, 'Не меньше 8 символов')
+  .max(128, 'Не больше 128 символов')
+  // Частый пароль или один и тот же знак подряд.
+  .refine((value) => !COMMON_PASSWORDS.has(value.toLowerCase()) && new Set(value).size > 1, WEAK)
+
+// Свой номер в пароле тоже угадывается сразу.
+const withoutPhone = (value: { phone: string; password: string }) => !value.password.includes(value.phone.slice(-9))
+const phoneInPassword = { path: ['password'], message: WEAK }
 export const nameSchema = z.string().trim().min(1, 'Введите имя').max(100, 'Слишком длинное имя')
 export const smsCodeSchema = z.string().regex(/^\d{6}$/, 'Код из 6 цифр')
 
 export const sendCodeSchema = z.object({ phone: phoneInputSchema, purpose: z.enum(['register', 'reset_password']) })
-export const registerSchema = z.object({ name: nameSchema, phone: phoneInputSchema, password: passwordSchema, code: smsCodeSchema })
+export const registerSchema = z
+  .object({ name: nameSchema, phone: phoneInputSchema, password: passwordSchema, code: smsCodeSchema })
+  .refine(withoutPhone, phoneInPassword)
 export const loginSchema = z.object({ phone: phoneInputSchema, password: z.string().min(1, 'Введите пароль').max(128) })
-export const resetPasswordSchema = z.object({ phone: phoneInputSchema, password: passwordSchema, code: smsCodeSchema })
+export const resetPasswordSchema = z
+  .object({ phone: phoneInputSchema, password: passwordSchema, code: smsCodeSchema })
+  .refine(withoutPhone, phoneInPassword)
 
 export const userSchema = z.object({
   id: z.string(),

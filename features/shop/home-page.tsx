@@ -23,7 +23,7 @@ export function HomePage({ categories, products, tab, seller }: Props) {
   return (
     <>
       <h1 className="sr-only">Bozor.tj — маркетплейс Таджикистана</h1>
-      <section aria-label="Акция" className="relative isolate hidden overflow-hidden rounded-[28px] bg-header text-header-ink lg:block">
+      <section aria-label="Акция" className="relative isolate hidden overflow-hidden rounded-[28px] bg-hero text-header-ink lg:block">
         <img
           src="/bazar/bag-soft.webp"
           alt=""
@@ -62,7 +62,7 @@ export function HomePage({ categories, products, tab, seller }: Props) {
       </section>
       <section
         aria-label="Выгодные покупки"
-        className="relative isolate mt-8 overflow-hidden rounded-[28px] bg-header text-header-ink sm:mt-10"
+        className="relative isolate mt-8 overflow-hidden rounded-[28px] bg-hero text-header-ink sm:mt-10"
       >
         <img
           src="/bazar/gift-soft.webp"
@@ -72,7 +72,9 @@ export function HomePage({ categories, products, tab, seller }: Props) {
         />
         <div className="flex min-h-[190px] flex-col items-start justify-center px-6 py-6 sm:min-h-[240px] sm:px-12">
           <span className="inline-flex items-center gap-1.5 rounded-full bg-header-control px-3 py-1.5 text-sm font-bold text-brand">
-            <Icon name="flame" size={15} />
+            <span className="flex text-accent">
+              <Icon name="flame" size={15} />
+            </span>
             Суперцена
           </span>
           <h2 className="mt-3 text-3xl font-extrabold leading-tight tracking-tight sm:text-5xl">

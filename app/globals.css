@@ -6,32 +6,49 @@
 
 /* Все цвета сайта меняются здесь. */
 @theme static {
-  /* Диагональный градиент шапки и баннеров, цвет текста на нём. */
-  --color-header-from: #ffd49d;
-  --color-header-mid: #f4e0b7;
-  --color-header-to: #f1be79;
-  --color-header-ink: #1f0f05;
-  --color-header-control: #fff8ef;
-  --color-header-active: rgb(31 15 5 / 0.08);
+  /* Палитра. */
+  --color-champagne: #fce8ca;
+  --color-cream-peach: #fddcb5;
+  --color-soft-apricot: #fdd0a3;
+  --color-peach-coral: #fcbf9c;
+  --color-warm-coral: #f38d71;
+  --color-golden-amber: #fecb6a;
+  --color-honey-gold: #fdc05d;
+  --color-deep-amber: #f49f4a;
 
-  /* Кнопки, активные вкладки и ссылки. */
+  /* Шапка и баннеры, цвет текста на них. */
+  --color-header-base: #fdd396;
+  --gradient-header: linear-gradient(90deg, var(--color-header-base) 0%, #fde4b0 50%, #fac883 100%);
+  --color-hero-base: #fee2ae;
+  --gradient-hero: linear-gradient(120deg, #fee3b4 0%, var(--color-hero-base) 40%, #fdd590 65%, var(--color-deep-amber) 100%);
+  --color-header-ink: #220a03;
+  --color-header-control: #fff9f0;
+  --color-header-active: rgb(34 10 3 / 0.08);
+
+  /* Кнопки, активные вкладки и ссылки. Белый текст читается только на тёмном. */
   --color-brand: var(--color-header-ink);
-  --color-brand-dark: color-mix(in srgb, var(--color-brand) 82%, #ffffff);
-  --color-soft: color-mix(in srgb, var(--color-header-to) 12%, #ffffff);
+  --color-brand-dark: color-mix(in srgb, var(--color-brand) 82%, var(--color-deep-amber));
+  --color-soft: color-mix(in srgb, var(--color-champagne) 70%, #ffffff);
+  /* Только мелкие акценты. */
+  --color-accent: var(--color-warm-coral);
 
-  --color-canvas: #fefcfa;
+  --color-canvas: #fdfcfa;
   --color-surface: #ffffff;
-  --color-line: #ece9e7;
-  --color-ink: #1f2024;
-  --color-muted: #63656d;
+  --color-line: color-mix(in srgb, var(--color-soft-apricot) 55%, #ffffff);
+  --color-ink: var(--color-header-ink);
+  --color-muted: color-mix(in srgb, var(--color-ink) 66%, #ffffff);
   --color-danger: #a92032;
-  --color-shadow: rgb(31 32 36 / 0.16);
-  --color-shadow-strong: rgb(31 32 36 / 0.26);
+  --color-shadow: rgb(34 10 3 / 0.14);
+  --color-shadow-strong: rgb(34 10 3 / 0.24);
 }
 
 @utility bg-header {
-  background-color: var(--color-header-from);
-  background-image: linear-gradient(135deg, var(--color-header-from), var(--color-header-mid), var(--color-header-to));
+  background-color: var(--color-header-base);
+  background-image: var(--gradient-header);
+}
+@utility bg-hero {
+  background-color: var(--color-hero-base);
+  background-image: var(--gradient-hero);
 }
 
 /* Значки ожидания появляются не сразу, а через 150 мс: на быстрой сети ничего не мигает. */

@@ -22,7 +22,7 @@ export function ShopHeader({ query = '' }: { query?: string }) {
   return (
     <>
       <header
-        className={`relative isolate overflow-hidden rounded-b-[28px] bg-header text-header-ink lg:hidden ${home ? 'h-[300px]' : ''}`}
+        className={`relative isolate overflow-hidden rounded-b-[28px] text-header-ink lg:hidden ${home ? 'h-[300px] bg-hero' : 'bg-header'}`}
       >
         <div className={`grid gap-3 px-4 pt-4 ${home ? '' : 'pb-5'}`}>
           <div className="flex items-center justify-between">

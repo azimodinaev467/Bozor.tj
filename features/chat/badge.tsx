@@ -6,7 +6,7 @@ export function Count({ value, className = '' }: { value: number; className?: st
   if (!value) return null
   return (
     <span
-      className={`inline-grid h-5 min-w-5 place-items-center rounded-full bg-danger px-1 text-[11px] leading-none font-bold text-white ${className}`}
+      className={`inline-grid h-5 min-w-5 place-items-center rounded-full bg-accent px-1 text-[11px] leading-none font-bold text-ink ${className}`}
     >
       <span className="sr-only">Непрочитанных: </span>
       {value > 99 ? '99+' : value}
